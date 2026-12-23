@@ -34,7 +34,6 @@
 #include "devhooks.h"
 #include "fb.h"
 #include "ff.h"
-#include "hardware/watchdog.h"
 #include "ikbd.h"
 #include "memfunc.h"
 #include "palette.h"
@@ -56,6 +55,7 @@
 /* SELECT in the menu restarts the RP: no file is left open on the card. */
 static void select_restart(void) {
   console_menu_close_files();
+  console_launch_mark_back();
   reset_device();
 }
 
@@ -179,13 +179,22 @@ void emul_start() {
   console_sync_init(card); /* the cache's recency file and margin */
   console_sound_init();
   console_menu_init(card);
-  /* The logo's intro at power-on only: not on the way back from a game or
-   * after SELECT, which restart the RP through the watchdog. EmuMD's scripts
-   * press keys as soon as the ST says hello: there only when asked. */
+  /* The logo's intro at every start but md-console's own restarts, back from
+   * a game or after SELECT: at a power-on, and when Booster starts the app
+   * (also a watchdog restart, so the watchdog cannot tell them apart).
+   * EmuMD's scripts press keys as soon as the ST says hello: there only when
+   * asked. */
+  if (console_launch_came_back()) {
+    DPRINTF("menu: back in the menu, no intro\n");
+  }
 #ifdef EMUMD
-  if (getenv("MD_CONSOLE_INTRO") != NULL) console_menu_intro();
+  else if (getenv("MD_CONSOLE_INTRO") != NULL) {
+    console_menu_intro();
+  }
 #else
-  if (!watchdog_caused_reboot()) console_menu_intro();
+  else {
+    console_menu_intro();
+  }
 #endif
 
   // Main loop:

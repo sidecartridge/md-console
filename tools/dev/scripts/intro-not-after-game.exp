@@ -1,0 +1,42 @@
+# The logo's intro at a start, and not on the way back from a game (run with
+# MD_CONSOLE_INTRO=1 and --realtime on an empty card; the published host): it
+# plays and is skipped, B17 Flying Fortress is launched, and the ST's reset
+# comes back to the menu without it.
+expect hello ST hello #1: machine
+expect intro menu: intro$
+sleep 1
+key space
+expect skipped menu: intro over, skipped
+expect lists sync: the catalogue is up to date
+sleep 2
+key down
+expect b menu: DOWN at B 1
+expect hero menu: hero B17 Flying Fortress Microprose \([0-9A-F]+\)$
+sleep 1
+key space
+expect open menu: FIRE at B 1, preview of B17
+expect here menu: disks of B17 Flying Fortress Microprose here
+sleep 1
+key space
+expect launch menu: launch screen for B17
+expect ready menu: disks ready to start
+key space
+expect start menu: START B17
+expect floppy launch: the floppy is ready
+expect asks launch: the floppy runs; the ST's next boot is the menu
+expect boot DISK READ A: \(0\) - LSECTOR: 0
+sleep 3
+reset warm
+expect back launch: the ST rebooted, back to the menu
+expect image Cartridge image in RAM verified
+expect no-intro menu: back in the menu, no intro
+expect hello2 ST hello #1: machine
+expect session2 menu: new ST session
+sleep 2
+shot menu-no-logo
+# Leaving for Booster and being started again plays it: the mark was used up.
+key esc
+sleep 1
+key 0x1C
+expect booster Returning to Booster
+expect intro-again menu: intro$

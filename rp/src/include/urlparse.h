@@ -23,8 +23,7 @@ typedef struct {
   // runs past 900 characters (SAS token plus JWT), so 256 truncated it and the
   // follow-up request went to a mangled path.
   char uri[1536];
-  // Explicit port from a "host:port" URL, or 0 to let the scheme decide
-  // (80 for http, 443 for https).
+  // Explicit port from a "host:port" URL, or 0 for http's own (80).
   uint16_t port;
 } url_components_t;
 

@@ -27,6 +27,7 @@
 
 /* Scratch words 0..3: the SDK's watchdog_reboot() uses 4..7. */
 #define LAUNCH_MAGIC 0x4C4E4348u /* "LNCH" */
+#define BACK_MAGIC 0x4241434Bu   /* "BACK" */
 
 void console_launch_go(const console_launch_t *launch) {
   DPRINTF("launch: game %08lX, disk set %08lX\n", (unsigned long)launch->game_id,
@@ -52,6 +53,14 @@ bool console_launch_take(console_launch_t *out) {
   out->set_id = watchdog_hw->scratch[2];
   out->letter = (char)(watchdog_hw->scratch[3] & 0xFFu);
   out->game_disk = (uint8_t)(watchdog_hw->scratch[3] >> 8);
+  watchdog_hw->scratch[0] = 0;
+  return true;
+}
+
+void console_launch_mark_back(void) { watchdog_hw->scratch[0] = BACK_MAGIC; }
+
+bool console_launch_came_back(void) {
+  if (watchdog_hw->scratch[0] != BACK_MAGIC) return false;
   watchdog_hw->scratch[0] = 0;
   return true;
 }

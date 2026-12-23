@@ -59,6 +59,13 @@ void console_launch_go(const console_launch_t *launch);
  * record is cleared, so the restart after it is the menu again. */
 bool console_launch_take(console_launch_t *out);
 
+/* md-console restarting the RP to come back to its own menu (from a game, or
+ * SELECT in the menu): marked just before, asked once at the next boot. Any
+ * other start (a power-on, Booster starting the app) has no mark, and plays
+ * the logo's intro. */
+void console_launch_mark_back(void);
+bool console_launch_came_back(void);
+
 /* At boot after a launch, in place of the menu: serves the launch image (the
  * Drives Emulator's floppy), puts the game's disk set in drive A's slots in
  * its order and runs the floppy until the RP restarts. Does not return. */

@@ -2,8 +2,8 @@
 """content_server.py: md-console's content served from this computer, slow and failing on demand.
 
     python3 tools/dev/content_server.py [--root build/sample] [--bind 0.0.0.0] [--port 8080]
-                                        [--https-port 0] [--latency-ms 0] [--kbps 0]
-                                        [--first-byte-ms 0] [--drop-rate 0]
+                                        [--latency-ms 0] [--kbps 0] [--first-byte-ms 0]
+                                        [--drop-rate 0]
 
 Serves the files under --root by path (tools/make_sample.py's build/sample: console/INDEX/B.IDX,
 console/GAME/<xx>/<id>.PIC, ...), as a catalogue's host would, so the device and EmuMD can fetch them
@@ -34,8 +34,7 @@ Failures for one file, by a prefix on its path (any served path):
                        /_direct/<path>); fail= (empty) ends it. For a client whose paths are fixed.
   /_knobs                                              answers the knobs as they are
 
-HTTPS (--https-port, 0 off) uses a self-signed certificate made with openssl on first run, in
-tools/dev/builds/content-server-cert/: the firmware encrypts but does not verify. Every request is
+Plain HTTP only, as md-console downloads. Every request is
 logged to stdout and tools/dev/logs/content_server.log (time, client, path, status, bytes sent,
 milliseconds), so a test can read back what was asked for and when.
 """
@@ -46,8 +45,6 @@ import argparse
 import datetime
 import os
 import random
-import ssl
-import subprocess
 import sys
 import threading
 import time
@@ -58,7 +55,6 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
 LOG = HERE / "logs" / "content_server.log"
-CERT_DIR = HERE / "builds" / "content-server-cert"
 FAILURES = ("_404", "_500", "_html200", "_truncated", "_stall", "_drop", "_slow", "_redirect",
             "_chunked", "_direct")
 HTML_ERROR = (b"<!DOCTYPE html><html><head><title>Sign in</title></head>"
@@ -207,33 +203,16 @@ def make_handler(root: Path, knobs: Knobs, log_file, echo: bool = True):
     return Handler
 
 
-def ensure_cert() -> tuple[str, str]:
-    CERT_DIR.mkdir(parents=True, exist_ok=True)
-    cert, key = CERT_DIR / "cert.pem", CERT_DIR / "key.pem"
-    if not cert.is_file():
-        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-keyout", str(key), "-out", str(cert),
-                        "-days", "3650", "-nodes", "-subj", "/CN=md-console-content"],
-                       check=True, capture_output=True)
-    return str(cert), str(key)
-
-
-def serve(root: Path, bind: str, port: int, https_port: int, knobs: Knobs, log: Path = LOG,
-          echo: bool = True):
-    """Start the listeners in threads; returns them (port 0 picks a free port)."""
+def serve(root: Path, bind: str, port: int, knobs: Knobs, log: Path = LOG,
+          echo: bool = True) -> ThreadingHTTPServer:
+    """Start the listener in a thread; returns it (port 0 picks a free port)."""
     log.parent.mkdir(parents=True, exist_ok=True)
     log_file = open(log, "a")
     handler = make_handler(root.resolve(), knobs, log_file, echo)
-    servers = [ThreadingHTTPServer((bind, port), handler)]
-    if https_port:
-        tls = ThreadingHTTPServer((bind, https_port), handler)
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain(*ensure_cert())
-        tls.socket = ctx.wrap_socket(tls.socket, server_side=True)
-        servers.append(tls)
-    for s in servers:
-        s.daemon_threads = True
-        threading.Thread(target=s.serve_forever, daemon=True).start()
-    return servers
+    server = ThreadingHTTPServer((bind, port), handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
 
 
 def main() -> int:
@@ -241,7 +220,6 @@ def main() -> int:
     ap.add_argument("--root", type=Path, default=REPO / "build" / "sample")
     ap.add_argument("--bind", default="0.0.0.0")
     ap.add_argument("--port", type=int, default=8080)
-    ap.add_argument("--https-port", type=int, default=0)
     ap.add_argument("--latency-ms", type=int, default=0)
     ap.add_argument("--kbps", type=int, default=0)
     ap.add_argument("--first-byte-ms", type=int, default=0)
@@ -250,9 +228,8 @@ def main() -> int:
     if not args.root.is_dir():
         sys.exit(f"error: no {args.root}: run tools/make_sample.py first")
     knobs = Knobs(args.latency_ms, args.kbps, args.first_byte_ms, args.drop_rate)
-    servers = serve(args.root, args.bind, args.port, args.https_port, knobs)
-    for s in servers:
-        print(f"serving {args.root} on {s.server_address[0]}:{s.server_address[1]}", flush=True)
+    server = serve(args.root, args.bind, args.port, knobs)
+    print(f"serving {args.root} on {server.server_address[0]}:{server.server_address[1]}", flush=True)
     print("knobs: " + knobs.text().decode().strip(), flush=True)
     try:
         while True:
