@@ -5,6 +5,13 @@
 - The SidecarTridge logo also plays when Booster starts the app, so you see it the first
   time too. Before, it played only when the Atari was powered on. It is still skipped on
   the way back from a game and after SELECT.
+- Booster downloads the app from its release page on GitHub.
+- The app is in the store's existing categories: Game, Floppy and Catalogs.
+
+### For developers
+
+- The code only HTTPS downloads needed is removed: the app downloads over plain HTTP, and
+  an `https://` address is refused, as before.
 
 ---
 
