@@ -26,13 +26,12 @@ class ContentServer(unittest.TestCase):
         (root / "console" / "INDEX" / "B.IDX").write_bytes(DATA)
         (Path(cls.dir.name) / "outside.txt").write_text("secret")
         cls.knobs = cs.Knobs()
-        cls.servers = cs.serve(root, "127.0.0.1", 0, 0, cls.knobs, Path(cls.dir.name) / "log.txt", echo=False)
-        cls.port = cls.servers[0].server_address[1]
+        cls.server = cs.serve(root, "127.0.0.1", 0, cls.knobs, Path(cls.dir.name) / "log.txt", echo=False)
+        cls.port = cls.server.server_address[1]
 
     @classmethod
     def tearDownClass(cls):
-        for s in cls.servers:
-            s.shutdown(); s.server_close()
+        cls.server.shutdown(); cls.server.server_close()
         cls.dir.cleanup()
 
     def setUp(self):

@@ -183,12 +183,6 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     pico_cyw43_arch_lwip_poll  # Wi-Fi, lwIP polled from the main loop
 )
 
-# Downloads over HTTP only: httpc.c, download.c and lwipopts.h follow
-# APP_DOWNLOAD_HTTPS (md-microfirmware-template's switch). HTTPS would bring
-# mbedTLS, lwIP's larger window and pool and a bigger stack, about 40 KB of
-# heap at a handshake that stalls the frame: md-console leaves it out.
-target_compile_definitions(${PROJECT_NAME} PRIVATE APP_DOWNLOAD_HTTPS=0)
-
 
 # Link custom memmap with reserved memory for ROMs
 set_target_properties(${PROJECT_NAME} PROPERTIES

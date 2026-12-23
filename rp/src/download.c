@@ -450,27 +450,16 @@ static download_err_t issue(const char *url) {
     return err;
   }
 
-  // The scheme picks the transport, per URL. A build without HTTPS refuses
-  // https:// instead of fetching the same path over plain HTTP.
+  // Plain HTTP only: https:// is refused, not fetched over http:// instead.
   int https = httpc_scheme_is_https(d->components.protocol);
   if (https < 0) {
     DPRINTF("Unsupported scheme: %s\n", d->components.protocol);
     return DOWNLOAD_UNSUPPORTEDSCHEME_ERROR;
   }
-#if APP_DOWNLOAD_HTTPS == 1
-  struct altcp_tls_config *tlsConfig = NULL;
   if (https) {
-    tlsConfig = httpc_shared_tls_config();
-    if (tlsConfig == NULL) {
-      return DOWNLOAD_CANNOTSTARTDOWNLOAD_ERROR;
-    }
+    DPRINTF("HTTPS is not supported\n");
+    return DOWNLOAD_HTTPS_ERROR;
   }
-#else
-  if (https) {
-    DPRINTF("HTTPS is not built in (APP_DOWNLOAD_HTTPS=0)\n");
-    return DOWNLOAD_HTTPSNOTBUILT_ERROR;
-  }
-#endif
 
   // Open the file for writing to the folder of the apps to the tmp.download
   // file
@@ -526,10 +515,6 @@ static download_err_t issue(const char *url) {
   d->request.recv_fn = httpClientReceiveFileFn;
   d->request.result_fn = httpClientResultCompleteFn;
   d->request.callback_arg = d;
-#if APP_DOWNLOAD_HTTPS == 1
-  d->request.tls_config = tlsConfig;
-#endif
-  DPRINTF("Download with %s\n", https ? "HTTPS" : "HTTP");
   int result = http_client_request_async(cyw43_arch_async_context(), &d->request);
   if (result != 0) {
     DPRINTF("Error initializing the download: %i\n", result);

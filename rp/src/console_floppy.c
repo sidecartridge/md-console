@@ -96,6 +96,7 @@ void console_floppy_run(void) {
     if (s_to_menu) {
       DPRINTF("launch: the ST rebooted, back to the menu\n");
       floppy_flush(); /* the game's writes on the card before the restart */
+      console_launch_mark_back();
       reset_device();
     }
   }

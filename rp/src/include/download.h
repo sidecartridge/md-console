@@ -31,14 +31,8 @@
 #define DOWNLOAD_HOSTNAME_SIZE 128
 #define DOWNLOAD_PROTOCOL_SIZE 16
 // The longest URL a download takes, redirect targets included: longer ones
-// are refused, never cut. An HTTPS build takes release-asset URLs, whose
-// signed query strings run to about 1,000 characters after a redirect; an
-// HTTP-only build keeps 256 bytes.
-#if APP_DOWNLOAD_HTTPS == 1
-#define DOWNLOAD_URL_SIZE 1536
-#else
+// are refused, never cut.
 #define DOWNLOAD_URL_SIZE DOWNLOAD_BUFFLINE_SIZE
-#endif
 // Redirects followed per download, and retries of a hop that failed in
 // transit (a timeout, a refused or dropped connection), each started from
 // download_poll() once DOWNLOAD_SETTLE_MS have passed since the last
@@ -83,8 +77,7 @@ typedef enum {
   DOWNLOAD_CANNOTCREATE_CONFIG,
   DOWNLOAD_CANNOTDELETECONFIGSECTOR_ERROR,
   DOWNLOAD_UNSUPPORTEDSCHEME_ERROR,  // neither http:// nor https://
-  DOWNLOAD_HTTPSNOTBUILT_ERROR,      // https:// in a build without
-                                     // APP_DOWNLOAD_HTTPS
+  DOWNLOAD_HTTPS_ERROR,              // https://: plain HTTP only
   DOWNLOAD_URLTOOLONG_ERROR,  // longer than DOWNLOAD_URL_SIZE or its parts
   DOWNLOAD_HTTPSTATUS_ERROR,  // not 2xx: download_getHttpStatus() says which
   DOWNLOAD_TOOMANYREDIRECTS_ERROR,  // past DOWNLOAD_MAX_REDIRECTS
@@ -105,10 +98,8 @@ typedef struct {
  * @brief Initiates the download by parsing the current URL, opening a temporary
  * file, and starting the HTTP client request for the file. Checks and prepares
  * the file system environment (e.g., clearing read-only attributes, handling
- * locked files) before initiating the asynchronous download. The scheme picks
- * the transport: http:// is plain TCP, https:// is TLS in a build with
- * APP_DOWNLOAD_HTTPS=1 and refused otherwise. A URL longer than
- * DOWNLOAD_URL_SIZE is refused. The server's certificate is not verified.
+ * locked files) before initiating the asynchronous download. Plain HTTP only:
+ * an https:// URL is refused, and one longer than DOWNLOAD_URL_SIZE.
  *
  * @return A download_err_t code indicating a successful start or a specific
  * error.

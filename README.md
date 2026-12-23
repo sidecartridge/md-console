@@ -47,7 +47,7 @@ After launching, the app will automatically run every time your Atari computer i
 
 ## Usage
 
-When you power on your Atari, the SidecarTridge logo bounces onto the screen; press
+When the app starts, the SidecarTridge logo bounces onto the screen; press
 any key to skip it. Then the menu starts and the catalogue downloads in the
 background, starting with the letter you are looking at. Every few seconds, the line
 under the games shows a hint about the controls.
