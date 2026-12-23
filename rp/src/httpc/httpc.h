@@ -12,29 +12,10 @@
 
 #include "pico/async_context.h"
 
-// Booster's client, which links TLS in always: one build serves http:// and
-// https://, chosen per request from the URL's scheme. md-console builds it so
-// with APP_DOWNLOAD_HTTPS=1 (rp/src/CMakeLists.txt); md-console builds it with
-// 0: HTTP only, no mbedTLS, and an https:// URL is refused. TLS would take
-// about 40 KB of heap at its peak, a larger window and pool and a bigger
-// stack, and its handshake would stall the frame.
-// The value comes from CMakeLists.txt for every source file: a file built
-// with another would lay HTTPC_REQUEST_T out differently from the rest.
-#ifndef APP_DOWNLOAD_HTTPS
-#error "APP_DOWNLOAD_HTTPS is not defined: it comes from rp/src/CMakeLists.txt"
-#endif
-
+// Booster's client, cut down to plain HTTP: md-console never downloads over
+// HTTPS (an https:// URL is refused, see download.c).
 // With LWIP_ALTCP off, lwIP maps the altcp_* calls onto plain TCP.
 #include "lwip/altcp.h"
-#if APP_DOWNLOAD_HTTPS == 1
-#include "lwip/altcp_tls.h"
-// Mbed TLS
-#include "mbedtls/ssl.h"  // Server Name Indication TLS extension
-#ifdef MBEDTLS_DEBUG_C
-#include "mbedtls/debug.h"  // Mbed TLS debugging
-#endif                      // MBEDTLS_DEBUG_C
-#include "mbedtls/check_config.h"
-#endif
 #include "include/debug.h"
 #include "lwip/apps/http_client.h"
 
@@ -57,8 +38,6 @@
 #ifndef HTTP_ERROR
 #define HTTP_ERROR printf
 #endif
-
-#define PICOHTTPS_MBEDTLS_DEBUG_LEVEL 4
 
 /*! \brief Parameters used to make HTTP request
  *  \ingroup pico_lwip
@@ -95,18 +74,6 @@ typedef struct HTTPC_REQUEST {
    * The port to use. A default port is chosen if this is set to zero
    */
   uint16_t port;
-#if LWIP_ALTCP && LWIP_ALTCP_TLS
-  /*!
-   * TLS configuration, can be null or set to a correctly configured tls
-   * configuration. e.g altcp_tls_create_config_client(NULL, 0) would use https
-   * without a certificate
-   */
-  struct altcp_tls_config *tls_config;
-  /*!
-   * TLS allocator, used internall for setting TLS server name indication
-   */
-  altcp_allocator_t tls_allocator;
-#endif
   /*!
    * LwIP HTTP client settings
    */
@@ -193,13 +160,5 @@ err_t http_client_receive_print_fn(void *arg, struct altcp_pcb *conn,
  * @return 1 for https, 0 for http, -1 for anything else (case-insensitive)
  */
 int httpc_scheme_is_https(const char *protocol);
-
-#if APP_DOWNLOAD_HTTPS == 1
-/*! \brief The process-wide TLS client config shared by all https requests
- *
- * Created on first use and never freed. Returns NULL if creation failed.
- */
-struct altcp_tls_config *httpc_shared_tls_config(void);
-#endif
 
 #endif

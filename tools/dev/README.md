@@ -360,7 +360,7 @@ nothing is drawn over. The firmware logs each hero's id (`menu: hero T-bird (99D
 ```bash
 python3 tools/make_sample.py                                  # build/sample (gitignored)
 python3 tools/dev/content_server.py --port 8080               # serves build/sample
-python3 tools/dev/content_server.py --latency-ms 250 --kbps 150 --https-port 8443
+python3 tools/dev/content_server.py --latency-ms 250 --kbps 150
 curl 'http://localhost:8080/_knobs?latency=600&kbps=40&drop=0.1'   # change the knobs while it runs
 ```
 
@@ -371,8 +371,7 @@ a prefix on its path (`/_404/`, `/_500/`, `/_html200/`, `/_truncated/`, `/_stall
 `/_slow/`, `/_redirect/`, a 302 to the plain path, `/_chunked/`, the file with
 `Transfer-Encoding: chunked`). The firmware asks for fixed paths, so
 `/_knobs?fail=404` (any of those names) makes every plain request fail that way until `fail=`;
-`fail=redirect` sends each to `/_direct/<path>`, which the knob leaves alone. HTTPS uses a self-signed certificate made on first run
-(`tools/dev/builds/content-server-cert/`). Every request is logged with its time, path, status,
+`fail=redirect` sends each to `/_direct/<path>`, which the knob leaves alone. Every request is logged with its time, path, status,
 bytes and milliseconds to `tools/dev/logs/content_server.log`, so a prefetch order can be read back.
 
 ## Where these tools come from
