@@ -47,7 +47,7 @@ int urlparse_parse(const char *url, url_components_t *components) {
   }
 
   // Split an explicit port off the host ("host:8080"); 0 means "use the
-  // scheme default", which httpc resolves to 80 or 443.
+  // scheme default", which httpc resolves to 80.
   char *port_sep = strchr(components->host, ':');
   if (port_sep != NULL) {
     // Digits only, to the end of the host: "host:80abc" and "host:" are

@@ -26,7 +26,8 @@
 #define MEM_SANITY_CHECK 0
 #define MEM_OVERFLOW_CHECK 0
 
-// The template's sizes for plain HTTP. Peaks measured over every test download: 5 of 12 pool pbufs, 4 of 16 segments, 1 TCP pcb, no failed
+// The template's sizes for plain HTTP. Peaks measured over every test
+// download: 5 of 12 pool pbufs, 4 of 16 segments, 1 TCP pcb, no failed
 // allocation.
 #define MEMP_NUM_PBUF 8
 #define MEMP_NUM_TCP_PCB 4

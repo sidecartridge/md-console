@@ -184,7 +184,6 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
 )
 
 
-
 # Link custom memmap with reserved memory for ROMs
 set_target_properties(${PROJECT_NAME} PROPERTIES
         PICO_TARGET_LINKER_SCRIPT ${CMAKE_CURRENT_LIST_DIR}/memmap_rp.ld
