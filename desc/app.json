@@ -4,7 +4,9 @@
   "description": "Turn your Atari into a games console. Flip through more than two thousand classics by their title screens, chip music playing, pick one and press fire: the Multi-device fetches its disks over Wi-Fi and boots it straight away. No floppies to swap, no files to hunt for, and your saves stay on the microSD card. <a target='_blank' rel='noopener noreferrer' href='https://docs.sidecartridge.com/sidecartridge-multidevice/microfirmwares/games-console/'>Learn how</a>",
   "image": "https://raw.githubusercontent.com/sidecartridge/md-console/main/icon.png",
   "tags": [
-    "Games"
+    "Game",
+    "Joystick",
+    "Floppy"
   ],
   "devices": [
     "ST",
