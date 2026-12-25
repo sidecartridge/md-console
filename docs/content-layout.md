@@ -168,7 +168,7 @@ the good copy, else the database's original. The floppy emulation reads it as it
 
 `TUNES.IDX`: `"MDCU"`, u16 version 1, u16 tunes, u16 entry size (80), 6 bytes 0; then per tune,
 80 bytes: u8 number (`<nn>`, 01..99), 3 bytes 0, u32 the `.YMR`'s size, u32 its CRC-32, u32
-frames, name[32], author[32]. Only tunes cleared for redistribution are listed.
+frames, name[32], author[32]. The collection chooses the tunes; the app shows each one's name and author.
 
 `<nn>.YMR`: an 80-byte header (`"MDCY"`, u16 version, u16 rate 50, u32 frames, u32 loop frame,
 name[32], author[32]), then 14 YM registers a frame, frame-major (register 13 = 255: no write).
