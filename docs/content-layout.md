@@ -2,23 +2,26 @@
 
 **Version 5.** This is the contract between the export, which lives in
 colections-adaptation-multidevice and publishes the content, and md-console's RP, which reads it.
-Both follow this file; a change to it is a change to both.
+Both follow this file; a change to it is a change to both. md-browser is to read the published content
+too, so a change here may affect it as well.
 
 ## Principles
 
 - **Computed when published, not on the RP.** Everything the RP would otherwise derive (a
   picture's palette and its two menu colours, a tile's dithered ghost, a description's line breaks,
   sort order, sizes and checksums) is in the files. The RP reads fixed offsets and parses nothing.
-- **The card mirrors the host.** A file at `http://<host>/console/<path>` is cached on the card at
+- **The card mirrors the host.** A file at `<base>/console/<path>` is cached on the card at
   `<folder>/<path>` (`<folder>` is the app's `FOLDER` setting, `/console` by default). Every name is
   8.3, upper case.
-- **Plain HTTP, final URLs.** The host is `ataristdb.sidecartridge.com`. Every file answers `200`
+- **Plain HTTP, final URLs.** `<base>` is `http://ataristdb.sidecartridge.com/v2`. Every file answers `200`
   over HTTP at its own path: no redirect, no HTTPS, no chunked transfer (md-console refuses chunked
   bodies). The `Content-Length` header is always sent.
 - **Little-endian numbers.** Text is ASCII 32..126 (what the menu's fonts draw), NUL-padded to its
   field, never NUL-terminated past the field.
 - **Every file starts with a 4-byte magic and a u16 version.** The RP refuses a magic or a version
   it does not know.
+- **Each file type has its own version.** The layout's version, 5, is `CATALOG.BIN`'s only; the
+  others are given with each file below.
 - **Checked on arrival.** Each file's size and CRC-32 are listed by the file that points to it
   (`CATALOG.BIN` lists the indexes, an index lists a game's files). The RP compares them after a
   download and before renaming the file into place; a file that does not match is deleted and fetched
@@ -41,6 +44,7 @@ console/
   DISK/<xx>/<set>.D01 .. the set's disks, raw .st images, as the collection tested them
   MUSIC/TUNES.IDX        the tunes: number, length, credit, size, checksum
   MUSIC/<nn>.YMR         a tune: YM register frames
+  NEW.IDX                optional: the newest homebrew, with dates (md-console does not read it)
 ```
 
 `<id>`, `<menu>` and `<set>` are a u32 written as 8 upper-case hex digits, and `<xx>` is the
@@ -157,7 +161,7 @@ Header, 16 bytes: `"MDCS"`, u16 version 1, u8 disks (1..9), 9 bytes 0. Then per 
 | 0 | 4 | size in bytes |
 | 4 | 4 | CRC-32 |
 | 8 | 20 | the disk's label ("Automation 453 A"), unique in the publication: two disks the database names alike get a suffix, " (2)" and on, in the order of their SHA-256 |
-| 28 | 1 | 1 when the game writes to it (saves, high scores), else 0 |
+| 28 | 1 | 1 when the game writes to it (saves, high scores), else 0; md-console does not use it: it plays every disk from a writable copy |
 | 29 | 3 | reserved, 0 |
 
 Disk *n* (1-based, in the set's order: the one in drive A at the start first) is `DISK/<xx>/<set>.Dnn`.
@@ -168,10 +172,30 @@ the good copy, else the database's original. The floppy emulation reads it as it
 
 `TUNES.IDX`: `"MDCU"`, u16 version 1, u16 tunes, u16 entry size (80), 6 bytes 0; then per tune,
 80 bytes: u8 number (`<nn>`, 01..99), 3 bytes 0, u32 the `.YMR`'s size, u32 its CRC-32, u32
-frames, name[32], author[32]. Only tunes cleared for redistribution are listed.
+frames, name[32], author[32]. The collection chooses the tunes; the app shows each one's name and author.
 
 `<nn>.YMR`: an 80-byte header (`"MDCY"`, u16 version, u16 rate 50, u32 frames, u32 loop frame,
 name[32], author[32]), then 14 YM registers a frame, frame-major (register 13 = 255: no write).
+
+## NEW.IDX (optional)
+
+The newest homebrew, for a reader that lists new games. It may be missing, and a reader must work
+without it; md-console does not ask for it. Adding it changed no other file, so the layout's version
+stays 5. It is served uncached, like `CATALOG.BIN`.
+
+Header, 32 bytes: `"MDCN"`, u16 version 1, u16 entries (0..100), u16 entry size (12), 2 bytes 0, u32
+the serial of the `CATALOG.BIN` it belongs to, u32 the CRC-32 of the entries, 12 bytes 0. Then per
+game, 12 bytes, newest first, equal dates in order of id:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | game id |
+| 4 | 4 | the day it reached the Atari ST public floppy DB, seconds since 1970 (UTC); not when it was last corrected |
+| 8 | 1 | the letter of its index, `0` or `A`..`Z` |
+| 9 | 3 | 0 |
+
+The file is 32 + 12 × entries bytes, 1,232 at most. A reader ignores it when its magic, version,
+size, CRC-32 or serial does not match, and skips an entry whose game is not in its letter's index.
 
 ## Changes and the cache
 
