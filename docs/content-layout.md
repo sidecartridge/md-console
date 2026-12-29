@@ -44,6 +44,7 @@ console/
   DISK/<xx>/<set>.D01 .. the set's disks, raw .st images, as the collection tested them
   MUSIC/TUNES.IDX        the tunes: number, length, credit, size, checksum
   MUSIC/<nn>.YMR         a tune: YM register frames
+  NEW.IDX                optional: the newest homebrew, with dates (md-console does not read it)
 ```
 
 `<id>`, `<menu>` and `<set>` are a u32 written as 8 upper-case hex digits, and `<xx>` is the
@@ -175,6 +176,26 @@ frames, name[32], author[32]. The collection chooses the tunes; the app shows ea
 
 `<nn>.YMR`: an 80-byte header (`"MDCY"`, u16 version, u16 rate 50, u32 frames, u32 loop frame,
 name[32], author[32]), then 14 YM registers a frame, frame-major (register 13 = 255: no write).
+
+## NEW.IDX (optional)
+
+The newest homebrew, for a reader that lists new games. It may be missing, and a reader must work
+without it; md-console does not ask for it. Adding it changed no other file, so the layout's version
+stays 5. It is served uncached, like `CATALOG.BIN`.
+
+Header, 32 bytes: `"MDCN"`, u16 version 1, u16 entries (0..100), u16 entry size (12), 2 bytes 0, u32
+the serial of the `CATALOG.BIN` it belongs to, u32 the CRC-32 of the entries, 12 bytes 0. Then per
+game, 12 bytes, newest first, equal dates in order of id:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | game id |
+| 4 | 4 | the day it reached the Atari ST public floppy DB, seconds since 1970 (UTC); not when it was last corrected |
+| 8 | 1 | the letter of its index, `0` or `A`..`Z` |
+| 9 | 3 | 0 |
+
+The file is 32 + 12 × entries bytes, 1,232 at most. A reader ignores it when its magic, version,
+size, CRC-32 or serial does not match, and skips an entry whose game is not in its letter's index.
 
 ## Changes and the cache
 
