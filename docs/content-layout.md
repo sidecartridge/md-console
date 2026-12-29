@@ -20,6 +20,8 @@ too, so a change here may affect it as well.
   field, never NUL-terminated past the field.
 - **Every file starts with a 4-byte magic and a u16 version.** The RP refuses a magic or a version
   it does not know.
+- **Each file type has its own version.** The layout's version, 5, is `CATALOG.BIN`'s only; the
+  others are given with each file below.
 - **Checked on arrival.** Each file's size and CRC-32 are listed by the file that points to it
   (`CATALOG.BIN` lists the indexes, an index lists a game's files). The RP compares them after a
   download and before renaming the file into place; a file that does not match is deleted and fetched
@@ -158,7 +160,7 @@ Header, 16 bytes: `"MDCS"`, u16 version 1, u8 disks (1..9), 9 bytes 0. Then per 
 | 0 | 4 | size in bytes |
 | 4 | 4 | CRC-32 |
 | 8 | 20 | the disk's label ("Automation 453 A"), unique in the publication: two disks the database names alike get a suffix, " (2)" and on, in the order of their SHA-256 |
-| 28 | 1 | 1 when the game writes to it (saves, high scores), else 0 |
+| 28 | 1 | 1 when the game writes to it (saves, high scores), else 0; md-console does not use it: it plays every disk from a writable copy |
 | 29 | 3 | reserved, 0 |
 
 Disk *n* (1-based, in the set's order: the one in drive A at the start first) is `DISK/<xx>/<set>.Dnn`.
