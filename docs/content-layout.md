@@ -2,17 +2,18 @@
 
 **Version 5.** This is the contract between the export, which lives in
 colections-adaptation-multidevice and publishes the content, and md-console's RP, which reads it.
-Both follow this file; a change to it is a change to both.
+Both follow this file; a change to it is a change to both. md-browser is to read the published content
+too, so a change here may affect it as well.
 
 ## Principles
 
 - **Computed when published, not on the RP.** Everything the RP would otherwise derive (a
   picture's palette and its two menu colours, a tile's dithered ghost, a description's line breaks,
   sort order, sizes and checksums) is in the files. The RP reads fixed offsets and parses nothing.
-- **The card mirrors the host.** A file at `http://<host>/console/<path>` is cached on the card at
+- **The card mirrors the host.** A file at `<base>/console/<path>` is cached on the card at
   `<folder>/<path>` (`<folder>` is the app's `FOLDER` setting, `/console` by default). Every name is
   8.3, upper case.
-- **Plain HTTP, final URLs.** The host is `ataristdb.sidecartridge.com`. Every file answers `200`
+- **Plain HTTP, final URLs.** `<base>` is `http://ataristdb.sidecartridge.com/v2`. Every file answers `200`
   over HTTP at its own path: no redirect, no HTTPS, no chunked transfer (md-console refuses chunked
   bodies). The `Content-Length` header is always sent.
 - **Little-endian numbers.** Text is ASCII 32..126 (what the menu's fonts draw), NUL-padded to its
