@@ -5,10 +5,12 @@
  *              after each catalogue update), scanned a few milliseconds a
  *              frame for the titles holding what the user typed.
  *
- * SEARCH.BIN, in the console folder: "MDCS", u16 version 1, u16 entries,
+ * SEARCH.BIN, in the console folder: "MDCS", u16 version 2, u16 entries,
  * u32 the catalogue's serial, 4 bytes 0; then per game, letter by letter in
- * index order, 44 bytes: u8 its row on the rail (0 '0', 1 'A'... 26 'Z'),
- * u8 0, u16 its place in that letter's index, title[40] (NUL-padded).
+ * index order, 48 bytes: u32 its id, u8 its row on the rail (0 '0', 1 'A'...
+ * 26 'Z'), 3 bytes 0, title[40] (NUL-padded). The id and not the place in the
+ * letter's index: a catalogue's update replaces the indexes one by one while
+ * this file is still the old catalogue's, and a place then is another game's.
  */
 #ifndef CONSOLE_SEARCH_H
 #define CONSOLE_SEARCH_H
@@ -17,13 +19,13 @@
 #include <stdint.h>
 
 #define CONSOLE_SEARCH_QUERY_MAX 24 /* characters typed */
-#define CONSOLE_SEARCH_TITLE 36     /* a match's title kept, NUL included */
+#define CONSOLE_SEARCH_TITLE 35     /* a match's title kept, NUL included */
 
-/* A match: where the game is, and its title to show. */
+/* A match: the game, the letter it was in when the file was built, and its
+ * title to show. */
 typedef struct {
+  uint32_t id;
   uint8_t li;
-  uint8_t pad;
-  uint16_t pos;
   char title[CONSOLE_SEARCH_TITLE];
 } console_hit_t; /* 40 bytes */
 

@@ -826,6 +826,7 @@ static struct {
   char query[CONSOLE_SEARCH_QUERY_MAX + 1];
   int len, n, sel, top;
   bool done, logged;
+  bool waiting; /* asked before the titles were ready: asked again then */
 } s_find;
 #define s_hits ((console_hit_t *)s_strip)
 
@@ -833,6 +834,7 @@ static void search_restart(void) {
   s_find.sel = s_find.top = s_find.n = 0;
   s_find.done = false;
   s_find.logged = false;
+  s_find.waiting = !console_search_ready();
   console_search_start(s_find.query, s_hits, SEARCH_HITS);
 }
 
@@ -856,9 +858,21 @@ static void pick_search(uint32_t now) {
   }
   console_hit_t hit = s_hits[s_find.sel];
   close_search();
-  if (hit.li >= CONSOLE_LETTERS || hit.pos >= s_counts[hit.li]) return; /* a list changed */
-  go_to(hit.li, hit.pos, now);
-  DPRINTF("menu: search picked %c %d, %s\n", console_rail_letter(hit.li), hit.pos + 1, hit.title);
+  /* Where the game is now: its place, and even its letter, may have changed
+   * since the titles' file was built. */
+  int li = hit.li, pos = -1;
+  if (li < CONSOLE_LETTERS) pos = console_index_find(console_rail_letter(li), hit.id);
+  for (int i = 0; pos < 0 && i < CONSOLE_LETTERS; i++) {
+    li = i;
+    pos = console_index_find(console_rail_letter(i), hit.id);
+  }
+  if (pos < 0 || pos >= s_counts[li]) {
+    DPRINTF("menu: search picked %s, not in the lists\n", hit.title);
+    console_sound_effect(CONSOLE_SND_DENIED, 0);
+    return;
+  }
+  go_to(li, pos, now);
+  DPRINTF("menu: search picked %c %d, %s\n", console_rail_letter(li), pos + 1, hit.title);
 }
 
 /* The keys the search window takes: what types, and its own keys (the
@@ -904,11 +918,9 @@ static void search_act(const console_action_t *a, uint32_t now) {
 }
 
 static void search_frame(void) {
-  if (!s_find.done) {
-    s_find.n = console_search_poll(SEARCH_SCAN_US, &s_find.done);
-    if (!console_search_ready() && s_find.len) search_restart(); /* the file arrives */
-  }
-  if (s_find.done && !s_find.logged && s_find.len) {
+  if (s_find.waiting && console_search_ready()) search_restart(); /* the titles are ready */
+  if (!s_find.done) s_find.n = console_search_poll(SEARCH_SCAN_US, &s_find.done);
+  if (s_find.done && !s_find.waiting && !s_find.logged && s_find.len) {
     s_find.logged = true;
     DPRINTF("menu: search \"%s\", %d found\n", s_find.query, s_find.n);
   }
@@ -2030,7 +2042,17 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
     char c = console_rail_letter(li);
     if (li == s_li) {
       memset(s_tiles, 0, sizeof s_tiles); /* a tile may have changed */
+      /* The focus stays on its game, whose place may have changed; on the
+       * same place when the game is gone. */
+      uint32_t id = s_focus < s_count ? s_ids[s_focus] : 0;
+      s_focus_of[li] = (uint16_t)s_focus;
       enter_letter(li);
+      for (int k = 0; id && k < s_count; k++) {
+        if (s_ids[k] != id) continue;
+        s_focus = k;
+        s_scroll = console_row_scroll(s_focus);
+        break;
+      }
     } else if (s_li == READY_ROW) {
       /* its games from that letter may have moved in it */
       for (int i = 0; i < s_nready; i++) {

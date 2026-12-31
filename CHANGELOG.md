@@ -1,5 +1,16 @@
 # Changelog
 
+## v1.1.0 (unreleased)
+
+- Search opens the game you picked. While the catalogue was being updated it could open
+  the game before it in the list.
+- The game on the screen stays there when its letter's list is updated. Before, the menu
+  could move to another game by itself.
+- A search typed while the titles are being prepared finds its games once they are ready.
+  Before, it stayed on "No game found." until another key was pressed.
+
+---
+
 ## v1.0.1 (2026-12-23)
 
 - The SidecarTridge logo also plays when Booster starts the app, so you see it the first

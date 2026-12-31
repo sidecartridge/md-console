@@ -110,7 +110,7 @@ int main(void) {
   CHECK(console_search_ready());
   FILINFO fi;
   CHECK_EQ(f_stat(path, &fi), FR_OK);
-  CHECK_EQ(fi.fsize, 16u + 2u * 44u); /* B's two games */
+  CHECK_EQ(fi.fsize, 16u + 2u * 48u); /* B's two games */
   console_search_keep(7);
   CHECK(console_search_ready());
 
@@ -118,14 +118,39 @@ int main(void) {
   console_hit_t hits[4];
   CHECK_EQ(search("fly", hits, 4), 1);
   CHECK_EQ(hits[0].li, 2); /* B */
-  CHECK_EQ(hits[0].pos, 0);
+  CHECK_EQ(hits[0].id, 0x1CCEC09Eu); /* the game, not its place */
+  CHECK_EQ(console_index_find('B', hits[0].id), 0);
   CHECK(strcmp(hits[0].title, "B17 Flying Fortress") == 0);
   CHECK_EQ(search("baal", hits, 4), 1);
-  CHECK_EQ(hits[0].pos, 1);
+  CHECK_EQ(hits[0].id, 0xC19C3616u);
+  CHECK_EQ(console_index_find('B', hits[0].id), 1);
   CHECK_EQ(search("b", hits, 4), 2);
   CHECK_EQ(search("b", hits, 1), 1); /* no more than the window keeps */
   CHECK_EQ(search("zzz", hits, 4), 0);
   CHECK_EQ(search("", hits, 4), 0);
+
+  /* A letter's list replaced before the titles' file is built again, with a
+   * game more in front: a match is still its game, now one place further. */
+  FIL f;
+  UINT io = 0;
+  uint8_t idx[16 + 2 * 128], more[16 + 3 * 128];
+  char b_idx[CONSOLE_PATH_MAX];
+  console_index_path('B', b_idx);
+  CHECK_EQ(f_open(&f, b_idx, FA_READ), FR_OK);
+  CHECK(f_read(&f, idx, sizeof idx, &io) == FR_OK && io == sizeof idx);
+  f_close(&f);
+  memcpy(more, idx, 16 + 128);
+  memcpy(more + 16 + 128, idx + 16, 2 * 128);
+  more[6] = 3;     /* games */
+  more[16] ^= 0xFF; /* the new one's id */
+  f_open(&f, b_idx, FA_WRITE | FA_CREATE_ALWAYS);
+  f_write(&f, more, sizeof more, &io);
+  f_close(&f);
+  CHECK_EQ(search("baal", hits, 4), 1);
+  CHECK_EQ(console_index_find('B', hits[0].id), 2);
+  f_open(&f, b_idx, FA_WRITE | FA_CREATE_ALWAYS); /* the fixture as it was */
+  f_write(&f, idx, sizeof idx, &io);
+  f_close(&f);
 
   /* Another catalogue: the file is built again. */
   console_search_keep(8);
