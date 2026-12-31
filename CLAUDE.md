@@ -289,13 +289,15 @@ These rules apply to every new version:
   is exactly what `version.txt` will contain for that release.
 - **One branch per epic, cut from the release branch**, named `epic/NN-<slug>`. All work for the
   epic is committed there, including the `version.txt` bump in the first epic of a release.
-- **An epic's pull request targets `release/vX.Y.Z`, never `main`.** It is merged only after
-  Diego has verified the epic on real hardware (build, flash, run on an Atari ST).
+- **An epic's pull request targets `release/vX.Y.Z`, never `main`.** It is merged on
+  Diego's go, once the host tests, the EmuMD suite and the independent verification pass.
 - **`main` receives the release branch once**, when the whole version is done and verified. Only
   then is the tag pushed (`make tag`), which triggers the release workflow.
+- **Real hardware is tested at the release gate only**, the whole version in one go; until then the
+  work is checked in EmuMD, which times nothing: say what only the device can show.
 - Before tagging: the release build (not a debug build) passes on real hardware, `CHANGELOG.md`
   describes the release for its users, and the planning-reference check above comes back empty.
-- **Every epic ends with an independent verification, before its device checks and its merge.** A
+- **Every epic ends with an independent verification, before its merge.** A
   new agent, never a fork, gets only the goal, the acceptance, the diff and a clean copy of the
   tree, frozen while it runs, with a time limit (30 minutes) and a folder of its own, the only place
   it writes. It is not given the developing session's conclusions, test results or suspicions, and
@@ -309,7 +311,7 @@ These rules apply to every new version:
   - The developing session reproduces a finding before fixing it. One round; a second only to
     confirm fixes, when they need it.
   - Diego gets the verdict as written, with anything the developing session disagrees with and why.
-    It replaces neither the full EmuMD suite nor the checks on the device.
+    It replaces neither the full EmuMD suite nor the release gate's checks on the device.
 - Commit on epic branches, push them and open their pull requests into the release branch once
   the checks pass. Merging, anything on `main`, tags and publishing wait for Diego's go.
 
