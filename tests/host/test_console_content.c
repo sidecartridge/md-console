@@ -57,8 +57,9 @@ FRESULT f_close(FIL *fp) {
   return FR_OK;
 }
 FRESULT f_unlink(const char *path) {
-  (void)path;
-  return FR_NO_FILE;
+  char host[256];
+  snprintf(host, sizeof host, "%s%s", ROOT, path);
+  return remove(host) == 0 ? FR_OK : FR_NO_FILE;
 }
 FRESULT f_write(FIL *fp, const void *buff, UINT btw, UINT *bw) {
   *bw = (UINT)fwrite(buff, 1, btw, fp->host);
@@ -256,6 +257,63 @@ int main(void) {
   CHECK_EQ(console_index_part('B', 0, part_ids, part_flags, 1), 1);
   CHECK_EQ(part_ids[0], 0x1CCEC09Eu);
   CHECK_EQ(console_index_part('B', 2, part_ids, part_flags, 4), 0); /* past the last */
+
+  /* The places of listed games: one in the first 16 records of its letter,
+   * one in the last part, one in none; a letter of exactly 16; one whose list
+   * is not on the card; and one already known, left as it is. */
+  static uint8_t list[16 + 40 * 128];
+  static const struct { char letter; int games; } k_lists[] = {{'C', 40}, {'D', 16}};
+  char list_path[CONSOLE_PATH_MAX];
+  for (int l = 0; l < 2; l++) {
+    memset(list, 0, sizeof list);
+    memcpy(list, "MDCI", 4);
+    list[4] = 2;
+    list[6] = (uint8_t)k_lists[l].games;
+    list[8] = 128;
+    for (int k = 0; k < k_lists[l].games; k++) {
+      list[16 + 128 * k] = (uint8_t)(k + 1);
+      list[16 + 128 * k + 3] = (uint8_t)k_lists[l].letter;
+      list[16 + 128 * k + 91] = (uint8_t)(100 + k);
+    }
+    console_index_path(k_lists[l].letter, list_path);
+    f_open(&nf, list_path, FA_WRITE | FA_CREATE_ALWAYS);
+    f_write(&nf, list, 16 + 128 * (unsigned)k_lists[l].games, &io);
+    f_close(&nf);
+  }
+  console_index_path('X', list_path);
+  f_unlink(list_path);
+#define ID(letter, k) ((uint32_t)(letter) << 24 | ((k) + 1))
+  console_new_t look[] = {{ID('D', 15), 0, 'D', 0, CONSOLE_NEW_UNKNOWN},
+                          {ID('C', 37), 0, 'C', 0, CONSOLE_NEW_UNKNOWN},
+                          {ID('C', 3), 0, 'C', 0, CONSOLE_NEW_UNKNOWN},
+                          {ID('C', 90), 0, 'C', 0, CONSOLE_NEW_UNKNOWN},
+                          {ID('D', 90), 0, 'D', 0, CONSOLE_NEW_UNKNOWN},
+                          {ID('X', 0), 0, 'X', 0, CONSOLE_NEW_UNKNOWN},
+                          {ID('C', 20), 0, 'C', 7, 5}};
+  int li = 0, k = 0, calls = 0;
+  while (console_new_scan(look, 7, &li, &k) && calls < 100) calls++;
+  CHECK_EQ(calls, 5); /* three parts of C, two of D, no other list read */
+  CHECK_EQ(look[0].pos, 15);
+  CHECK_EQ(look[0].flags, 115);
+  CHECK_EQ(look[1].pos, 37);
+  CHECK_EQ(look[1].flags, 137);
+  CHECK_EQ(look[2].pos, 3);
+  CHECK_EQ(look[3].pos, CONSOLE_NEW_GONE);
+  CHECK_EQ(look[4].pos, CONSOLE_NEW_GONE);
+  CHECK_EQ(look[5].pos, CONSOLE_NEW_UNKNOWN);
+  CHECK_EQ(look[6].pos, 5);
+  CHECK_EQ(look[6].flags, 7);
+  for (int l = 0; l < 2; l++) { /* the fixture as it was: lists without games */
+    console_index_path(k_lists[l].letter, list_path);
+    f_open(&nf, list_path, FA_WRITE | FA_CREATE_ALWAYS);
+    memset(list + 6, 0, 1);
+    f_write(&nf, list, 16, &io);
+    f_close(&nf);
+  }
+  console_index_path('X', list_path);
+  f_open(&nf, list_path, FA_WRITE | FA_CREATE_ALWAYS);
+  f_write(&nf, list, 16, &io);
+  f_close(&nf);
 
   /* The tunes' list. */
   CHECK_EQ(console_tunes_count(), 2);

@@ -52,6 +52,7 @@ static int s_letter = -1;  /* the one on its way */
  * is not its own, a few times at most (the host may have none). */
 #define NEW_TRIES 3
 static bool s_new_checked;
+static bool s_updating; /* from a new catalogue until it is in place, retries included */
 static int s_new_tries;
 static int s_focus = 1;    /* the letter in view */
 
@@ -673,6 +674,7 @@ static void read_catalogue(uint32_t now) {
   DPRINTF("sync: catalogue serial %lu, %d lists to fetch%s\n", (unsigned long)s_fresh.serial,
           __builtin_popcount(s_letters), s_tunes ? ", and the tunes" : "");
   s_state = SYNC_LETTERS;
+  s_updating = true;
 }
 
 /* The update's last step: the tunes' list in place, then the catalogue. */
@@ -701,6 +703,7 @@ static void commit(uint32_t now) {
   }
   DPRINTF("sync: the catalogue is up to date (serial %lu)\n", (unsigned long)s_fresh.serial);
   s_state = SYNC_DONE;
+  s_updating = false;
 }
 
 /* ---- The download's owner ---- */
@@ -968,7 +971,8 @@ bool console_sync_failed(const char *path, uint32_t now) {
 bool console_sync_current(void) { return s_state == SYNC_DONE; }
 
 bool console_sync_new_pending(void) {
-  return s_state == SYNC_DONE && (!s_new_checked || s_new_tries > 0 || s_get == GET_NEW);
+  return s_updating ||
+         (s_state == SYNC_DONE && (!s_new_checked || s_new_tries > 0 || s_get == GET_NEW));
 }
 
 bool console_sync_busy(void) {

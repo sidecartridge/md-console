@@ -346,6 +346,34 @@ int console_new_load(console_new_t *out, int max) {
   return n;
 }
 
+bool console_new_scan(console_new_t *list, int n, int *li, int *k) {
+  uint32_t ids[16];
+  uint8_t flags[16];
+  for (; *li < CONSOLE_LETTERS_MAX; (*li)++, *k = 0) {
+    char c = *li == 0 ? '0' : (char)('A' + *li - 1);
+    bool wanted = false;
+    for (int i = 0; i < n; i++) wanted |= list[i].letter == c && list[i].pos == CONSOLE_NEW_UNKNOWN;
+    int got = wanted ? console_index_part(c, *k, ids, flags, 16) : -1;
+    if (got < 0) continue;
+    for (int i = 0; i < n; i++) {
+      if (list[i].letter != c || list[i].pos != CONSOLE_NEW_UNKNOWN) continue;
+      for (int r = 0; r < got; r++) {
+        if (ids[r] != list[i].id) continue;
+        list[i].pos = (int16_t)(*k + r);
+        list[i].flags = flags[r];
+      }
+      if (got < 16 && list[i].pos == CONSOLE_NEW_UNKNOWN) list[i].pos = CONSOLE_NEW_GONE;
+    }
+    *k += got;
+    if (got < 16) { /* its end */
+      (*li)++;
+      *k = 0;
+    }
+    return true;
+  }
+  return false;
+}
+
 int console_ready_load(console_ready_t *out, int max) {
   char path[PATH_MAX_LEN];
   uint8_t e[8];

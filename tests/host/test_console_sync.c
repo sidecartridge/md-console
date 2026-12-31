@@ -528,6 +528,7 @@ static int case_card_error(void) {
   passes(400);
   CHECK(here("CATALOG.BIN") && on_host("CATALOG.BIN")->fetches == 1);
   CHECK(!console_sync_busy()); /* waiting to try again */
+  CHECK(console_sync_new_pending()); /* the update is not over */
   bad_file = NULL;
   passes(4000); /* past the retry */
   want_everything();

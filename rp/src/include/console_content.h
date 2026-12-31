@@ -206,6 +206,12 @@ typedef struct {
 bool console_new_valid(void);
 /* Its games, at most `max`; 0 when there is none or it is not valid. */
 int console_new_load(console_new_t *out, int max);
+/* The places and flags of its games not looked up yet: 16 records of a
+ * letter's list a call, from *li (0..26) and *k in it, both 0 at the start and
+ * after a list has changed; each letter's list read once, and only those that
+ * hold a game looked for. One not in its list becomes CONSOLE_NEW_GONE, and one
+ * whose list is not on the card stays as it is. False once through. */
+bool console_new_scan(console_new_t *list, int n, int *li, int *k);
 
 /* A game's place in its letter's index, -1 when it is not there. */
 int console_index_find(char letter, uint32_t id);
