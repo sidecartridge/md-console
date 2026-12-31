@@ -30,7 +30,7 @@ int console_row_visible(int scroll, int count, int screen_w, int *first,
 int console_ease(int now, int target);
 
 /* The letters ahead of row `li` on the rail, down (`dir` 1) or up (-1)
- * (-1 is the ready row, before the first letter): up to `n` of the
+ * (-1 is any row before the first letter): up to `n` of the
  * `letters` whose count is above 0, nearest first, none past either end.
  * Returns how many it put in `out`. */
 int console_ahead_letters(int li, const int *counts, int letters, int n, int dir, int *out);
@@ -41,9 +41,16 @@ int console_ahead_letters(int li, const int *counts, int letters, int n, int dir
 void console_bar_marker(int focus, int count, int bar_w, int *x, int *w);
 
 /* The rail's letter for position i (0..26) and its x on a screen `screen_w`
- * wide, the rail centred. */
+ * wide, the letters centred. The special rows are at -1 and -2, before the
+ * first letter; with both (`before` 2) everything stands a place further
+ * right, and the whole rail takes the screen's width. */
 char console_rail_letter(int i);
-int console_rail_x(int i, int screen_w);
+int console_rail_x(int i, int before, int screen_w);
+
+/* A day as the count line shows it ("8 Dec 2026"), from seconds since 1970
+ * (UTC). */
+#define CONSOLE_DATE_TEXT 16
+void console_date_text(uint32_t seconds, char out[CONSOLE_DATE_TEXT]);
 
 /* A palette fade's steps (ST words 0RGB, 3 bits a channel; white, entry
  * 15, never fades). Out: every channel down 3. In: every channel up 3,

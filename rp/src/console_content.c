@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "crc32.h"
 #include "debug.h"
 #include "ff.h"
 
@@ -24,6 +25,8 @@
 #define PIC_VERSION 2u  /* the ground and quiet colours at bytes 11 and 12 */
 #define PATH_MAX_LEN CONSOLE_PATH_MAX
 #define TUNE_HEADER 80u
+#define NEW_HEADER 32u
+#define NEW_ENTRY 12u
 #define TUNES_MAX 99u
 
 static char s_folder[64] = "/console";
@@ -79,6 +82,10 @@ int console_index_count(char letter) {
 }
 
 int console_index_load(char letter, uint32_t *ids, uint8_t *flags, int max) {
+  return console_index_part(letter, 0, ids, flags, max);
+}
+
+int console_index_part(char letter, int first, uint32_t *ids, uint8_t *flags, int max) {
   char path[PATH_MAX_LEN];
   console_index_path(letter, path);
   FIL f;
@@ -91,9 +98,10 @@ int console_index_load(char letter, uint32_t *ids, uint8_t *flags, int max) {
   if (f_read(&f, buf, INDEX_HEADER, &got) == FR_OK && got == INDEX_HEADER &&
       memcmp(buf, "MDCI", 4) == 0 && le16(buf + 4) == INDEX_VERSION &&
       le16(buf + 8) == RECORD_BYTES) {
-    int count = le16(buf + 6);
+    int count = le16(buf + 6) - first;
     if (count > max) count = max;
     n = 0;
+    if (first && f_lseek(&f, INDEX_HEADER + (FSIZE_t)first * RECORD_BYTES) != FR_OK) count = 0;
     while (n < count) {
       int batch = count - n < 3 ? count - n : 3;
       if (f_read(&f, buf, (UINT)batch * RECORD_BYTES, &got) != FR_OK ||
@@ -286,6 +294,84 @@ bool console_picture_load(uint32_t id, const char *kind, unsigned first_row,
   }
   f_close(&f);
   return ok;
+}
+
+_Static_assert(sizeof(console_new_t) == NEW_ENTRY, "a NEW.IDX entry is read as it is");
+
+/* NEW.IDX open, whole and the card's catalogue's, at its first entry: how
+ * many it has, -1 (and closed) when it is not. */
+static int new_open(FIL *f) {
+  char path[PATH_MAX_LEN];
+  uint8_t d[8 * NEW_ENTRY];
+  uint32_t serial, crc = 0;
+  UINT got = 0;
+  if (!console_catalog_serial(&serial)) return -1;
+  console_content_file_path("NEW.IDX", path);
+  if (f_open(f, path, FA_READ) != FR_OK) return -1;
+  if (f_read(f, d, NEW_HEADER, &got) == FR_OK && got == NEW_HEADER &&
+      memcmp(d, "MDCN", 4) == 0 && le16(d + 4) == 1 && le16(d + 6) <= CONSOLE_NEW_MAX &&
+      le16(d + 8) == NEW_ENTRY && le32(d + 12) == serial) {
+    int n = le16(d + 6);
+    unsigned len = 0;
+    uint32_t want = le32(d + 16);
+    while (f_read(f, d, sizeof d, &got) == FR_OK && got) {
+      crc = crc32_update(crc, d, got);
+      len += got;
+    }
+    if (crc == want && len == (unsigned)n * NEW_ENTRY && f_lseek(f, NEW_HEADER) == FR_OK) return n;
+  }
+  f_close(f);
+  return -1;
+}
+
+bool console_new_valid(void) {
+  FIL f;
+  if (new_open(&f) < 0) return false;
+  f_close(&f);
+  return true;
+}
+
+int console_new_load(console_new_t *out, int max) {
+  FIL f;
+  UINT got = 0;
+  int count = new_open(&f), n = 0;
+  if (count < 0) return 0;
+  while (n < max && count-- > 0 && f_read(&f, &out[n], NEW_ENTRY, &got) == FR_OK &&
+         got == NEW_ENTRY) {
+    out[n].pos = CONSOLE_NEW_UNKNOWN;
+    char c = out[n].letter;
+    if (c == '0' || (c >= 'A' && c <= 'Z')) n++;
+  }
+  f_close(&f);
+  return n;
+}
+
+bool console_new_scan(console_new_t *list, int n, int *li, int *k) {
+  uint32_t ids[16];
+  uint8_t flags[16];
+  for (; *li < CONSOLE_LETTERS_MAX; (*li)++, *k = 0) {
+    char c = *li == 0 ? '0' : (char)('A' + *li - 1);
+    bool wanted = false;
+    for (int i = 0; i < n; i++) wanted |= list[i].letter == c && list[i].pos == CONSOLE_NEW_UNKNOWN;
+    int got = wanted ? console_index_part(c, *k, ids, flags, 16) : -1;
+    if (got < 0) continue;
+    for (int i = 0; i < n; i++) {
+      if (list[i].letter != c || list[i].pos != CONSOLE_NEW_UNKNOWN) continue;
+      for (int r = 0; r < got; r++) {
+        if (ids[r] != list[i].id) continue;
+        list[i].pos = (int16_t)(*k + r);
+        list[i].flags = flags[r];
+      }
+      if (got < 16 && list[i].pos == CONSOLE_NEW_UNKNOWN) list[i].pos = CONSOLE_NEW_GONE;
+    }
+    *k += got;
+    if (got < 16) { /* its end */
+      (*li)++;
+      *k = 0;
+    }
+    return true;
+  }
+  return false;
 }
 
 int console_ready_load(console_ready_t *out, int max) {

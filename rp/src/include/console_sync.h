@@ -32,7 +32,9 @@ typedef struct {
 #define CONSOLE_WANTS_MAX 16
 
 /* What arrived in a pass: a letter whose index was replaced (letter >= 0,
- * 0 '0', 1..26 'A'..'Z'), or a wanted file (letter -1, its path). */
+ * 0 '0', 1..26 'A'..'Z'), or a wanted file or the newest homebrew's list,
+ * "NEW.IDX" (letter -1, its path), also said once the host turns out to have
+ * none for this catalogue: the card's is then not to be shown. */
 typedef struct {
   int letter;
   char path[CONSOLE_WANT_PATH];
@@ -93,6 +95,11 @@ bool console_sync_busy(void);
 
 /* True once every list on the card is the host's catalogue's. */
 bool console_sync_current(void);
+
+/* True while the newest homebrew's list may still come: a new catalogue is
+ * not in place yet (also while a failure waits for its retry), or the card's
+ * list is not the catalogue's and the host has not been asked the last time. */
+bool console_sync_new_pending(void);
 
 /* True while the card has less than the margin and a little more free:
  * look-ahead waits, so the cache never removes what it just fetched. */

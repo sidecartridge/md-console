@@ -456,6 +456,26 @@ def catalog_bytes(serial: int, date: int, indexes: dict, tunes_idx: bytes) -> by
     return out
 
 
+def new_idx_bytes(serial: int, entries) -> bytes:
+    """NEW.IDX: the newest homebrew, (id, date, letter) newest first."""
+    body = b"".join(struct.pack("<IIc3x", ident, date, letter.encode()) for ident, date, letter in entries)
+    return b"MDCN" + struct.pack("<HHHHII12x", 1, len(entries), 12, 0, serial, zlib.crc32(body)) + body
+
+
+def sample_new_idx(con: Path) -> bytes:
+    """A NEW.IDX for the sample, for the row to show something (the sample knows no real dates): each
+    letter's last games with a title screen, a day apart."""
+    serial = struct.unpack_from("<I", (con / "CATALOG.BIN").read_bytes(), 8)[0]
+    entries = []
+    for letter in LETTERS:
+        data = (con / "INDEX" / f"{letter}.IDX").read_bytes()
+        records = [data[i:i + IDX_RECORD] for i in range(16, len(data), IDX_RECORD)]
+        shown = [struct.unpack_from("<I", r)[0] for r in records if r[91] & 8]
+        entries += [(ident, letter) for ident in shown[-6:]]
+    entries = entries[::2] + entries[1::2]  # the letters mixed, from 31 Dec 2026
+    return new_idx_bytes(serial, [(ident, 1798675200 - 86400 * i, letter) for i, (ident, letter) in enumerate(entries)])
+
+
 def txt_bytes(lines, steps=()) -> bytes:
     """A game's text: 0..3 description lines and 0..4 lines of the crackers' menu steps, at most
     50 characters each, already wrapped for the 6x8 font; at least one line in all."""
@@ -603,6 +623,7 @@ def main() -> int:
     tunes_idx = tunes_idx_bytes(tunes)
     (con / "MUSIC" / "TUNES.IDX").write_bytes(tunes_idx)
     (con / "CATALOG.BIN").write_bytes(catalog_bytes(args.serial, int(time.time()), indexes, tunes_idx))
+    (con / "NEW.IDX").write_bytes(sample_new_idx(con))
     with open(args.out / "over16.txt", "w") as f:
         for what, kind, n in over:
             f.write(f"{n}\t{kind}\t{what}\n")

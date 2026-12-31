@@ -44,7 +44,7 @@ console/
   DISK/<xx>/<set>.D01 .. the set's disks, raw .st images, as the collection tested them
   MUSIC/TUNES.IDX        the tunes: number, length, credit, size, checksum
   MUSIC/<nn>.YMR         a tune: YM register frames
-  NEW.IDX                optional: the newest homebrew, with dates (md-console does not read it)
+  NEW.IDX                optional: the newest homebrew, with dates (the `!` row)
 ```
 
 `<id>`, `<menu>` and `<set>` are a u32 written as 8 upper-case hex digits, and `<xx>` is the
@@ -179,8 +179,9 @@ name[32], author[32]), then 14 YM registers a frame, frame-major (register 13 = 
 
 ## NEW.IDX (optional)
 
-The newest homebrew, for a reader that lists new games. It may be missing, and a reader must work
-without it; md-console does not ask for it. Adding it changed no other file, so the layout's version
+The newest homebrew, for a reader that lists new games (md-console's `!` row, from v1.1.0). It may be
+missing, and a reader must work without it. md-console asks for it once the catalogue on the card is
+the host's and the card's `NEW.IDX` is not that catalogue's, three times at most, 30 s apart. Adding it changed no other file, so the layout's version
 stays 5. It is served uncached, like `CATALOG.BIN`.
 
 Header, 32 bytes: `"MDCN"`, u16 version 1, u16 entries (0..100), u16 entry size (12), 2 bytes 0, u32

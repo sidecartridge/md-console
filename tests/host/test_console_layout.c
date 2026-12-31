@@ -1,8 +1,13 @@
 // units: rp/src/console_layout.c
 /* Where things go on the browsing screen: the row's scroll and the tiles it
  * shows at its start, middle and end, the easing of a scroll, the position
- * bar's marker, the rail, the fade, the letters ahead. */
+ * bar's marker, the rail with and without its special rows, a day's text,
+ * the fade, the letters ahead. */
 #include "console_layout.h"
+
+#include <stdbool.h>
+#include <string.h>
+
 #include "test.h"
 
 static void row(void) {
@@ -63,9 +68,30 @@ static void rail(void) {
   CHECK_EQ(console_rail_letter(0), '0');
   CHECK_EQ(console_rail_letter(1), 'A');
   CHECK_EQ(console_rail_letter(26), 'Z');
-  CHECK(console_rail_x(0, 320) >= 4);
-  CHECK(console_rail_x(26, 320) + 8 <= 316);
-  CHECK_EQ(console_rail_x(1, 320) - console_rail_x(0, 320), CONSOLE_RAIL_PITCH);
+  for (int before = 0; before <= 2; before++) { /* the focused one's box is 2 wider each side */
+    CHECK(console_rail_x(-before, before, 320) >= 2);
+    CHECK(console_rail_x(26, before, 320) - 2 + 11 <= 320);
+    CHECK_EQ(console_rail_x(1, before, 320) - console_rail_x(0, before, 320), CONSOLE_RAIL_PITCH);
+  }
+  CHECK_EQ(console_rail_x(0, 1, 320), console_rail_x(0, 0, 320)); /* one row moves nothing */
+}
+
+static bool day(uint32_t seconds, const char *text) {
+  char out[CONSOLE_DATE_TEXT];
+  console_date_text(seconds, out);
+  return strcmp(out, text) == 0;
+}
+
+static void dates(void) {
+  CHECK(day(0, "1 Jan 1970"));
+  CHECK(day(951782400, "29 Feb 2000"));
+  CHECK(day(951868800, "1 Mar 2000"));
+  CHECK(day(1709164800, "29 Feb 2024"));
+  CHECK(day(1765152000 + 86399, "8 Dec 2025"));
+  CHECK(day(1798675200, "31 Dec 2026"));
+  CHECK(day(1798761600, "1 Jan 2027"));
+  CHECK(day(4107542400u, "1 Mar 2100")); /* no 29 February */
+  CHECK(day(0xFFFFFFFFu, "7 Feb 2106"));
 }
 
 static void fade(void) {
@@ -124,6 +150,7 @@ int main(void) {
   ease();
   bar();
   rail();
+  dates();
   fade();
   ahead();
   TEST_END();

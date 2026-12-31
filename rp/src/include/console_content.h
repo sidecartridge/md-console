@@ -137,6 +137,9 @@ void console_content_file_path(const char *name, char path[CONSOLE_PATH_MAX]);
  * the card. */
 int console_index_load(char letter, uint32_t *ids, uint8_t *flags, int max);
 
+/* The same from game `first` on; also 0 past the last one. */
+int console_index_part(char letter, int first, uint32_t *ids, uint8_t *flags, int max);
+
 /* The k-th record of a letter's index. */
 bool console_index_record(char letter, unsigned k, console_game_t *out);
 
@@ -185,6 +188,30 @@ typedef struct {
 } console_ready_t;
 int console_ready_load(console_ready_t *out, int max);
 bool console_ready_save(const console_ready_t *list, int n);
+
+/* The newest homebrew, newest first (NEW.IDX, optional): each game's day
+ * (seconds since 1970, UTC) and the letter its index record is in. The same
+ * 12 bytes as an entry of the file, whose last three become the game's flags
+ * and its place in that letter once it has been looked up. */
+#define CONSOLE_NEW_MAX 100
+#define CONSOLE_NEW_UNKNOWN (-1) /* not looked up, or its list not on the card */
+#define CONSOLE_NEW_GONE (-2)    /* not in its letter's list */
+typedef struct {
+  uint32_t id, date;
+  char letter;
+  uint8_t flags;
+  int16_t pos;
+} console_new_t;
+/* True when the card's NEW.IDX is whole and belongs to its CATALOG.BIN. */
+bool console_new_valid(void);
+/* Its games, at most `max`; 0 when there is none or it is not valid. */
+int console_new_load(console_new_t *out, int max);
+/* The places and flags of its games not looked up yet: 16 records of a
+ * letter's list a call, from *li (0..26) and *k in it, both 0 at the start and
+ * after a list has changed; each letter's list read once, and only those that
+ * hold a game looked for. One not in its list becomes CONSOLE_NEW_GONE, and one
+ * whose list is not on the card stays as it is. False once through. */
+bool console_new_scan(console_new_t *list, int n, int *li, int *k);
 
 /* A game's place in its letter's index, -1 when it is not there. */
 int console_index_find(char letter, uint32_t id);

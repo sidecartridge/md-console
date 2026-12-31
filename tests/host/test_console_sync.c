@@ -164,9 +164,12 @@ typedef struct { hosted_t *file; char dest[CONSOLE_PATH_MAX]; console_fetch_t st
  * its slot starts first, as console_net.c keeps it. */
 static fetch_t slot[2], waiting[2];
 
+static unsigned new_asked; /* times NEW.IDX was asked for, there or not */
+
 console_net_state_t console_net_state(void) { return CONSOLE_NET_UP; }
 bool console_net_fetch_on(int s, const char *path, const char *dest, uint32_t size, uint32_t crc) {
   hosted_t *h = on_host(path + strlen("console/"));
+  if (strstr(path, "NEW.IDX")) new_asked++;
   bool good = h && (size == 0 || (h->len == size && crc32_update(0, h->data, h->len) == crc));
   if (slot[s].state == CONSOLE_FETCH_READY) waiting[s] = slot[s];
   slot[s].file = h;
@@ -525,6 +528,7 @@ static int case_card_error(void) {
   passes(400);
   CHECK(here("CATALOG.BIN") && on_host("CATALOG.BIN")->fetches == 1);
   CHECK(!console_sync_busy()); /* waiting to try again */
+  CHECK(console_sync_new_pending()); /* the update is not over */
   bad_file = NULL;
   passes(4000); /* past the retry */
   want_everything();
@@ -567,6 +571,90 @@ static int case_held_file(void) {
   TEST_END();
 }
 
+/* The newest homebrew's list, of one game, for the catalogue `serial`. */
+static void publish_new(uint32_t serial) {
+  uint8_t d[32 + 12] = "MDCN";
+  put16(d + 4, 1);
+  put16(d + 6, 1);
+  put16(d + 8, 12);
+  put32(d + 12, serial);
+  put32(d + 32, 0x40000001u);
+  put32(d + 36, 1765152000u);
+  d[40] = 'B';
+  put32(d + 16, crc32_update(0, d + 32, 12));
+  publish("NEW.IDX", d, sizeof d);
+}
+
+/* How many times the list is said to arrive in `n` passes. */
+static int new_arrivals(int n) {
+  console_arrival_t a;
+  int arrived = 0;
+  for (int i = 0; i < n; i++, now_ms += 20) {
+    if (console_sync_poll(now_ms, &a) && a.letter < 0 && strcmp(a.path, "NEW.IDX") == 0) arrived++;
+  }
+  return arrived;
+}
+
+/* A host without the list: asked for three times and no more, and the rest
+ * is fetched as ever. */
+static int case_no_new(void) {
+  game_t g[32];
+  publish_all(1, g, catalogue(g), 1);
+  power_on(1000ull * MB);
+  CHECK(console_sync_new_pending());
+  CHECK_EQ(new_arrivals(10000), 1); /* said once: there is none */
+  CHECK(!console_sync_new_pending());
+  CHECK_EQ(new_asked, 3);
+  CHECK(!console_new_valid());
+  want_everything();
+  CHECK_EQ(stale_files(), 0);
+  TEST_END();
+}
+
+/* The list published with the next catalogue: fetched once, after it. */
+static int case_new(void) {
+  game_t g[32];
+  publish_all(2, g, catalogue(g), 1);
+  publish_new(2);
+  card_free = 1000ull * MB;
+  console_sync_init(true);
+  CHECK_EQ(new_arrivals(10000), 1);
+  CHECK_EQ(new_asked, 1);
+  CHECK(console_new_valid());
+  TEST_END();
+}
+
+/* Started again with the same catalogue: the card's is its own, not asked. */
+static int case_new_kept(void) {
+  game_t g[32];
+  publish_all(2, g, catalogue(g), 1);
+  publish_new(2);
+  card_free = 1000ull * MB;
+  console_sync_init(true);
+  CHECK_EQ(new_arrivals(5000), 0);
+  CHECK_EQ(new_asked, 0);
+  CHECK(console_new_valid());
+  TEST_END();
+}
+
+/* A list left behind by its catalogue is not shown, and right once the host
+ * has the new one. */
+static int case_new_behind(void) {
+  game_t g[32];
+  publish_all(3, g, catalogue(g), 1);
+  publish_new(2);
+  card_free = 1000ull * MB;
+  console_sync_init(true);
+  CHECK_EQ(new_arrivals(500), 0);
+  CHECK_EQ(new_asked, 1);
+  CHECK(!console_new_valid());
+  publish_new(3);
+  CHECK_EQ(new_arrivals(5000), 1);
+  CHECK_EQ(new_asked, 2);
+  CHECK(console_new_valid());
+  TEST_END();
+}
+
 static int case_look_ahead(void) {
   game_t g[32];
   publish_all(1, g, catalogue(g), 1);
@@ -605,5 +693,9 @@ int main(void) {
   failed |= run("a card short of space", case_short, true);
   failed |= run("a game opened meanwhile", case_opened_meanwhile, true);
   failed |= run("room for look-ahead", case_look_ahead, true);
+  failed |= run("no new homebrew's list", case_no_new, true);
+  failed |= run("the new homebrew's list", case_new, false);
+  failed |= run("the list kept", case_new_kept, false);
+  failed |= run("the list behind its catalogue", case_new_behind, false);
   return failed;
 }

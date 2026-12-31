@@ -205,7 +205,8 @@
 /* RP-only memory in APP_FREE, after the ring: the ST never reads it. The
  * tune's frames waiting for the VBLs that play them (console_sound.c), the
  * ids and flags of the letter in view (console_menu.c), and the order games
- * were seen in (console_sync.c, the cache's recency table). */
+ * were seen in (console_sync.c, the cache's recency table), and the newest
+ * homebrew (console_menu.c, the '!' row). */
 #define CART_TUNE_QUEUE_OFFSET                                                \
   (CART_YM_RING_OFFSET + CART_YM_RING_SIZE)      /* $5380 */
 #define CART_TUNE_QUEUE_SIZE          (64 * 14)  /* 64 frames of 14 registers */
@@ -217,8 +218,11 @@
 #define CART_RECENCY_OFFSET                                                   \
   (CART_LETTER_FLAGS_OFFSET + CART_LETTER_GAMES_MAX)   /* $6100 */
 #define CART_RECENCY_SIZE             3600       /* console_recency_t */
-#define CART_APP_SCRATCH_END                                                  \
+#define CART_NEW_LIST_OFFSET                                                  \
   (CART_RECENCY_OFFSET + CART_RECENCY_SIZE)            /* $6F10 */
+#define CART_NEW_LIST_SIZE            1200       /* console_new_t, 100 games */
+#define CART_APP_SCRATCH_END                                                  \
+  (CART_NEW_LIST_OFFSET + CART_NEW_LIST_SIZE)          /* $73C0 */
 
 /* Framebuffer sized for low-res 4 bpp (320 x 200 = 32000 bytes). Sits
  * flush against the top of the 64 KB region: end = $FB0000 exactly,
