@@ -261,12 +261,22 @@ bool console_bundle_has_file(const char *path) {
   return console_bundle_has(dir, (uint32_t)id, path + 17);
 }
 
+/* The bundle a file would be in, deleted: true when there is none any more. */
+static bool remove_of(const char *dir, uint32_t id) {
+  char path[24], full[CONSOLE_PATH_MAX];
+  snprintf(path, sizeof path, "%s/%02X/" NAME, dir, first_shard(dir, (unsigned)(id >> 24)));
+  console_content_file_path(path, full);
+  FRESULT r = f_unlink(full);
+  return r == FR_OK || r == FR_NO_FILE || r == FR_NO_PATH;
+}
+
 int console_bundle_drop(const char *dir, uint32_t id, const char *ext, uint32_t crc) {
   uint8_t e[ENTRY];
   FIL f;
   UINT put = 0;
   int k = find(&f, FA_READ | FA_WRITE, dir, id, ext, e);
-  if (k < 0) return k == FAILED ? -1 : 0;
+  if (k == NOT_IN) return 0;
+  if (k == FAILED) return remove_of(dir, id) ? 1 : -1;
   int r = 0;
   if (le32(e + 12) != crc) {
     e[17] = DROPPED;
@@ -276,7 +286,7 @@ int console_bundle_drop(const char *dir, uint32_t id, const char *ext, uint32_t 
             : -1;
   }
   if (f_close(&f) != FR_OK) r = -1;
-  return r;
+  return r < 0 && remove_of(dir, id) ? 1 : r;
 }
 
 bool console_bundle_list(const char *path, console_bundle_list_t *l) {

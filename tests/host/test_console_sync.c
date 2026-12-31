@@ -34,8 +34,9 @@
 
 static uint64_t card_free;
 static const char *bad_file; /* reading past its first 1 KB fails */
-static FILE *bad_open;
+static FILE *bad_open, *bad_directory;
 static const char *lost_open; /* opening it fails: the card */
+static const char *lost_directory; /* reading past its header fails */
 static const char *held_file; /* someone has it open: FatFs does not delete it */
 static const char *lost_name; /* nothing can be renamed to it */
 
@@ -47,10 +48,12 @@ FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
   if (lost_open && strstr(path, lost_open)) return FR_DISK_ERR;
   fp->host = fopen(p, mode & FA_CREATE_ALWAYS ? "wb" : mode & FA_WRITE ? "rb+" : "rb");
   if (bad_file && strstr(path, bad_file)) bad_open = fp->host;
+  if (lost_directory && strstr(path, lost_directory)) bad_directory = fp->host;
   return fp->host ? FR_OK : FR_NO_FILE;
 }
 FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br) {
   if (fp->host == bad_open && ftell(fp->host) >= 1024) return FR_DISK_ERR;
+  if (fp->host == bad_directory && ftell(fp->host) >= 16) return FR_DISK_ERR;
   *br = (UINT)fread(buff, 1, btr, fp->host);
   return FR_OK;
 }
@@ -63,6 +66,7 @@ FRESULT f_lseek(FIL *fp, FSIZE_t ofs) {
 }
 FRESULT f_close(FIL *fp) {
   if (fp->host == bad_open) bad_open = NULL;
+  if (fp->host == bad_directory) bad_directory = NULL;
   fclose(fp->host);
   return FR_OK;
 }
@@ -777,27 +781,32 @@ static int case_bundle_update(void) {
   TEST_END();
 }
 
-/* On case_bundle's card, the bundle cannot be opened while the update drops
- * its old files: the update waits, and is done once the card works again. */
-static int case_bundle_card_error(void) {
+/* On case_bundle's card, the bundle can never be read (or not even opened)
+ * when an update has old files to drop from it: it is deleted, and its files
+ * come again. While it cannot be deleted either, the update waits. */
+static int bundle_error(const char **fails) {
   game_t g[32];
   int n = catalogue(g);
   g[3].version = 2;
   publish_all(2, g, n, 1);
-  lost_open = "GAME/13/BUNDLE.BND";
+  *fails = held_file = "GAME/13/BUNDLE.BND";
   card_free = 1000ull * MB;
   console_sync_init(true);
   passes(400);
   CHECK(!console_sync_current());
-  lost_open = NULL;
+  held_file = NULL;
   passes(4000); /* past the retry */
   CHECK(console_sync_current());
+  CHECK(!here("GAME/13/BUNDLE.BND"));
+  *fails = NULL;
   CHECK(!have(g[3].id, "PIC"));
   want_everything();
   CHECK_EQ(on_host("GAME/13/13000001.PIC")->fetches, 1);
   CHECK_EQ(stale_files(), 0);
   TEST_END();
 }
+static int case_bundle_no_open(void) { return bundle_error(&lost_open); }
+static int case_bundle_no_read(void) { return bundle_error(&lost_directory); }
 /* A game new to its letter (moved from another): its file in the bundle is the
  * one listed, so it stays. On a card of its own. */
 static int case_bundle_moved(void) {
@@ -886,7 +895,9 @@ int main(void) {
   failed |= run("a bundle", case_bundle, true);
   failed |= run("a bundle's files corrected", case_bundle_update, false);
   failed |= run("a bundle again", case_bundle, true);
-  failed |= run("a card error on a bundle in an update", case_bundle_card_error, false);
+  failed |= run("a bundle that cannot be opened in an update", case_bundle_no_open, false);
+  failed |= run("a bundle once more", case_bundle, true);
+  failed |= run("a bundle that cannot be read in an update", case_bundle_no_read, false);
   failed |= run("a bundle, its game moves", case_bundle_moved, true);
   failed |= run("a bundle, its game moved", case_bundle_moved_on, false);
   failed |= run("bundles off and on", case_no_bundles, true);

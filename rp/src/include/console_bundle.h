@@ -66,8 +66,9 @@ bool console_bundle_has(const char *dir, uint32_t id, const char *ext);
 bool console_bundle_has_file(const char *path);
 
 /* A newer catalogue lists the file with the checksum `crc`: the bundle's,
- * when it is another, is from now on not there. 1 when it was dropped, 0 when
- * there was nothing to drop, -1 when the card failed. */
+ * when it is another, is from now on not there. When the card fails the whole
+ * bundle is deleted, since its files can be fetched again. 1 when something
+ * was dropped, 0 when there was nothing to drop, -1 when it could not be. */
 int console_bundle_drop(const char *dir, uint32_t id, const char *ext, uint32_t crc);
 
 /* The files in a bundle on the card, one by one. False when it is not there;
