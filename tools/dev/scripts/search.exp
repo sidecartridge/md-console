@@ -16,6 +16,7 @@ shot search
 key down
 key return
 expect picked menu: search picked K [0-9]+, .*KICK
+expect shown menu: hero [Kk][Ii][Cc][Kk]
 sleep 2
 shot picked
 key tab

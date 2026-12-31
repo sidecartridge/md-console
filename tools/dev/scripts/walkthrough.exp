@@ -1,5 +1,5 @@
 # A walk through md-console over the sample, to watch (run with --sd build/sample
-# --realtime --record): B and T browsed with the keys, previews opened with the
+# --md-option wifi=off --realtime --record): B and T browsed with the keys, previews opened with the
 # stick's fire and with space, their shots, back to browsing. Hatari drives no
 # stick directions headless (its keyboard joystick reads host keys): those
 # are tried on the device.

@@ -14,9 +14,9 @@
 #include "pico/time.h"
 
 #define SEARCH_MAGIC "MDCS"
-#define SEARCH_VERSION 1u
+#define SEARCH_VERSION 2u
 #define SEARCH_HEADER 16u
-#define SEARCH_ENTRY 44u
+#define SEARCH_ENTRY 48u
 #define SEARCH_TITLE 40u
 #define INDEX_HEADER 16u  /* docs/content-layout.md */
 #define RECORD_BYTES 128u
@@ -53,7 +53,7 @@ bool console_title_matches(const char *title, const char *query) {
 /* ---- The title file ---- */
 
 /* The file is written a whole sector at a time, from offset 0: FatFs is
- * tiny (one sector buffer for the volume), and a 44-byte write between two
+ * tiny (one sector buffer for the volume), and a 48-byte write between two
  * record reads would flush and reload that buffer every record. Whole aligned
  * sectors go to the card around it, so the index's sector stays in it. */
 #define OUT_SECTOR 512u
@@ -62,7 +62,6 @@ typedef struct {
   FIL in, out;
   bool in_open;
   int li;        /* the letter being read */
-  uint16_t pos;  /* the next record of it */
   uint16_t entries;
   unsigned held; /* bytes in `sector`, not yet written */
   uint8_t sector[OUT_SECTOR + SEARCH_ENTRY];
@@ -166,7 +165,6 @@ static void build_step(void) {
         continue;
       }
       s_build->in_open = true;
-      s_build->pos = 0;
     }
     uint8_t r[RECORD_BYTES];
     UINT got = 0;
@@ -178,9 +176,9 @@ static void build_step(void) {
     }
     uint8_t *e = s_build->sector + s_build->held;
     memset(e, 0, SEARCH_ENTRY);
-    e[0] = (uint8_t)s_build->li;
-    put16(e + 2, s_build->pos++);
-    memcpy(e + 4, r + RECORD_TITLE, SEARCH_TITLE);
+    memcpy(e, r, 4); /* the game's id */
+    e[4] = (uint8_t)s_build->li;
+    memcpy(e + 8, r + RECORD_TITLE, SEARCH_TITLE);
     s_build->held += SEARCH_ENTRY;
     s_build->entries++;
     if (s_build->held >= OUT_SECTOR && !flush_held(OUT_SECTOR)) {
@@ -207,6 +205,12 @@ void console_search_keep(uint32_t serial) {
   uint32_t have = 0;
   s_ready = file_serial(&have) && have == serial;
   if (!s_ready) build_start(serial);
+}
+
+void console_search_pause(void) {
+  if (!s_build) return;
+  build_abort();
+  s_checked = false; /* built again from the start */
 }
 
 bool console_search_ready(void) { return s_ready; }
@@ -261,7 +265,7 @@ int console_search_poll(uint32_t budget_us, bool *done) {
     for (unsigned at = 0; at + SEARCH_ENTRY <= got; at += SEARCH_ENTRY) {
       const uint8_t *e = buf + at;
       char title[SEARCH_TITLE + 1];
-      memcpy(title, e + 4, SEARCH_TITLE);
+      memcpy(title, e + 8, SEARCH_TITLE);
       title[SEARCH_TITLE] = '\0';
       if (!console_title_matches(title, s_scan.query)) continue;
       if (s_scan.n == s_scan.max) {
@@ -269,9 +273,8 @@ int console_search_poll(uint32_t budget_us, bool *done) {
         break;
       }
       console_hit_t *h = &s_scan.hits[s_scan.n++];
-      h->li = e[0];
-      h->pad = 0;
-      h->pos = le16(e + 2);
+      h->id = le32(e);
+      h->li = e[4];
       memcpy(h->title, title, CONSOLE_SEARCH_TITLE - 1);
       h->title[CONSOLE_SEARCH_TITLE - 1] = '\0';
     }
