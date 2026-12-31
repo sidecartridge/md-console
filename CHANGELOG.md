@@ -4,6 +4,8 @@
 
 - New `!` row, before `0`: the 100 newest homebrew games, newest first, each with the day
   it was added.
+- An empty card fills with a fraction of the requests: the games' pictures and texts now
+  come compressed, many in one file. A card that already has the games stays as it is.
 - New information screen, on F3: how much of the catalogue is on the card and how much is
   still to download, what is arriving now (or why nothing is), your network, card, Atari
   and settings.
@@ -16,6 +18,11 @@
   could keep its old list.
 - A search typed while the titles are being prepared finds its games once they are ready.
   Before, it stayed on "No game found." until another key was pressed.
+- Wi-Fi is never given up: when the network goes away, for example because the router
+  restarts, the app keeps trying and the downloads go on once it is back. Before, it
+  stopped after three tries until the next start.
+- A file that fails in the background download is tried again a minute later. Before, it
+  waited for the next start.
 - The background download fetches every page of small pictures. Before, it skipped a page
   when the first of its eight games had no picture, until you browsed there.
 

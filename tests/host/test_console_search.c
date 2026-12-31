@@ -1,4 +1,4 @@
-// units: rp/src/console_search.c rp/src/console_content.c rp/src/crc32.c
+// units: rp/src/console_search.c rp/src/console_content.c rp/src/console_bundle.c rp/src/console_inflate.c rp/src/crc32.c
 /* The quick search: titles matched without case on any part; the title
  * file built from content_fixture.py's letter indexes (B holds B17 Flying
  * Fortress and Baal, the other letters nothing), then scanned for queries.
@@ -76,6 +76,11 @@ FRESULT f_stat(const char *path, FILINFO *fno) {
   f_close(&f);
   return FR_OK;
 }
+/* No bundle in these: the folders' calls and the unpacker's memory only link. */
+unsigned int __rom_in_ram_start__[0x4000];
+FRESULT f_opendir(DIR *dp, const char *path) { (void)dp; (void)path; return FR_NO_PATH; }
+FRESULT f_readdir(DIR *dp, FILINFO *fno) { (void)dp; (void)fno; return FR_NO_FILE; }
+FRESULT f_closedir(DIR *dp) { (void)dp; return FR_OK; }
 FRESULT f_unlink(const char *path) {
   char host[256];
   host_path(host, sizeof host, path);

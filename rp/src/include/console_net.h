@@ -120,4 +120,18 @@ typedef struct {
 } console_net_times_t;
 extern volatile console_net_times_t consoleNetTimes;
 
+/* The files that failed since boot, by cause, and the last one: read over SWD
+ * (tools/dev/swd.py downloads). */
+typedef struct {
+  uint32_t timeouts;  /* nothing received for lwIP's 15 s */
+  uint32_t transfers; /* DNS, the connection, a body cut short, a write */
+  uint32_t statuses;  /* an HTTP status that is not 2xx */
+  uint32_t checks;    /* not the size or the CRC-32 its list gives */
+  uint32_t others;
+  uint32_t retries;   /* requests sent again within a file's three tries */
+  uint32_t lastError, lastStatus, lastResult, lastBytes; /* download_err_t, HTTP, httpc_result_t */
+  char lastPath[24];  /* "GAME/99/99DF74D3.PIC" */
+} console_net_failures_t;
+extern volatile console_net_failures_t consoleNetFailures;
+
 #endif /* CONSOLE_NET_H */

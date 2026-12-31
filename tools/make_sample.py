@@ -12,7 +12,8 @@ build/sample (gitignored). Standard library only.
 
 The files follow docs/content-layout.md (version 4), the layout the collection's export publishes
 and the RP reads: CATALOG.BIN, INDEX/<L>.IDX (128-byte records), GAME/<xx>/<id>.PIC/.PLY,
-MENU/<xx>/<menu>.MNU (sharded by the id's first two hex digits), TILE/<L>/<nn>.TIL (8 tiles a page), MUSIC/TUNES.IDX and MUSIC/<nn>.YMR. Two differences from a publication: game,
+MENU/<xx>/<menu>.MNU (sharded by the id's first two hex digits), TILE/<L>/<nn>.TIL (8 tiles a page), MUSIC/TUNES.IDX, MUSIC/<nn>.YMR, BUNDLES.IDX and
+the bundles. Two differences from a publication: game,
 menu and set ids are the crc32 of the folded title or disk name (the collection assigns stable
 ones), and no descriptions or disk sets are written (the collection has none yet; txt_bytes() and
 set_bytes() write them).
@@ -521,6 +522,67 @@ def set_bytes(disks) -> bytes:
     return out
 
 
+BUNDLE_KINDS = ("PIC", "PLY", "TXT", "MNU", "SET")
+BUNDLE_GROUPS = (("GAME", 256), ("MENU", 64), ("SET", 1))  # BUNDLES.IDX's order
+
+
+def bundle_bytes(group: int, number: int, files) -> bytes:
+    """A bundle: (id, kind, data) per file, packed one by one (a .SET stays as it is)."""
+    head = b"MDCB" + struct.pack("<HHBB6x", 1, len(files), group, number)
+    directory, body = b"", b""
+    for ident, kind, data in sorted(files, key=lambda f: (f[0], BUNDLE_KINDS.index(f[1]))):
+        packer = zlib.compressobj(9, zlib.DEFLATED, -10, 9)
+        packed, method = packer.compress(data) + packer.flush(), 1
+        if kind == "SET" or len(packed) >= len(data):
+            packed, method = data, 0
+        directory += struct.pack("<IIHHIBBH", ident, 16 + 20 * len(files) + len(body), len(packed),
+                                 len(data), zlib.crc32(data), BUNDLE_KINDS.index(kind), method, 0)
+        body += packed
+    return head + directory + body
+
+
+def write_bundles(con: Path) -> int:
+    """BUNDLES.IDX and the bundles, of the files the indexes in `con` list; how many bundles."""
+    groups: dict = {}
+    for letter in LETTERS:
+        data = (con / "INDEX" / f"{letter}.IDX").read_bytes()
+        for at in range(16, len(data), IDX_RECORD):
+            game, menu, dset = (struct.unpack_from("<I", data, at + o)[0] for o in (0, 92, 100))
+            for folder, ident, kind, crc_at in (("GAME", game, "PIC", 104), ("GAME", game, "PLY", 108),
+                                                ("GAME", game, "TXT", 116), ("MENU", menu, "MNU", 120),
+                                                ("DISK", dset, "SET", 124)):
+                crc = struct.unpack_from("<I", data, at + crc_at)[0]
+                if not crc:
+                    continue
+                key = (0, ident >> 24) if folder == "GAME" else (1, ident >> 26) if folder == "MENU" else (2, 0)
+                groups.setdefault(key, {})[ident, kind] = (folder, crc)
+    entries, made = b"", 0
+    for group, (name, count) in enumerate(BUNDLE_GROUPS):
+        for number in range(count):
+            files = []
+            for (ident, kind), (folder, crc) in groups.get((group, number), {}).items():
+                path = item_path(con, folder, ident, kind)
+                if not path.is_file():
+                    continue  # the sample lists disk sets it does not write
+                data = path.read_bytes()
+                if zlib.crc32(data) != crc:
+                    raise ValueError(f"{ident:08X}.{kind} is not the file its index lists")
+                files.append((ident, kind, data))
+            if not files:
+                entries += bytes(12)
+                continue
+            data = bundle_bytes(group, number, files)
+            crc, made = zlib.crc32(data), made + 1
+            folder = con / "BUNDLE" / name / (f"{number:02X}" if count > 1 else "")
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / f"{crc:08X}.BND").write_bytes(data)
+            entries += struct.pack("<IIHH", len(data), crc, len(files), 0)
+    serial = struct.unpack_from("<I", (con / "CATALOG.BIN").read_bytes(), 8)[0]
+    (con / "BUNDLES.IDX").write_bytes(b"MDCX" + struct.pack("<HHHHII12x", 1, len(entries) // 12, 12, 0, serial,
+                                                            zlib.crc32(entries)) + entries)
+    return made
+
+
 def tunes_idx_bytes(tunes) -> bytes:
     """MUSIC/TUNES.IDX: (number, .YMR bytes, frames, name, author) per tune."""
     out = b"MDCU" + struct.pack("<HHH", 1, len(tunes), 80) + b"\0" * 6
@@ -624,6 +686,7 @@ def main() -> int:
     (con / "MUSIC" / "TUNES.IDX").write_bytes(tunes_idx)
     (con / "CATALOG.BIN").write_bytes(catalog_bytes(args.serial, int(time.time()), indexes, tunes_idx))
     (con / "NEW.IDX").write_bytes(sample_new_idx(con))
+    write_bundles(con)
     with open(args.out / "over16.txt", "w") as f:
         for what, kind, n in over:
             f.write(f"{n}\t{kind}\t{what}\n")

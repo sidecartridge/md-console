@@ -1,4 +1,4 @@
-// units: rp/src/console_content.c rp/src/crc32.c
+// units: rp/src/console_content.c rp/src/console_bundle.c rp/src/console_inflate.c rp/src/crc32.c
 /* The RP's reader of the published layout (docs/content-layout.md) against
  * tools/make_sample.py's writers: content_fixture.py writes a small layout
  * into build/content_fixture with them (the Makefile runs it first), and
@@ -56,6 +56,11 @@ FRESULT f_close(FIL *fp) {
   fp->data = NULL;
   return FR_OK;
 }
+/* No bundle in these: the folders' calls and the unpacker's memory only link. */
+unsigned int __rom_in_ram_start__[0x4000];
+FRESULT f_opendir(DIR *dp, const char *path) { (void)dp; (void)path; return FR_NO_PATH; }
+FRESULT f_readdir(DIR *dp, FILINFO *fno) { (void)dp; (void)fno; return FR_NO_FILE; }
+FRESULT f_closedir(DIR *dp) { (void)dp; return FR_OK; }
 FRESULT f_unlink(const char *path) {
   char host[256];
   snprintf(host, sizeof host, "%s%s", ROOT, path);

@@ -16,7 +16,7 @@ typedef struct {
   int lists;       /* the letters' lists on the card, of CONSOLE_LETTERS_MAX */
   uint32_t games;  /* and the games in them */
   bool walk_done;  /* the background download has gone through every game */
-  bool walk_missed; /* and some files failed */
+  bool walk_waiting; /* some files failed: tried again after a wait */
   int prefetch;    /* the PREFETCH setting */
 } console_info_menu_t;
 

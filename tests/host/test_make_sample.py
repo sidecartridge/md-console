@@ -242,5 +242,25 @@ class Layout(unittest.TestCase):
             ms.set_bytes([(b"x", "A", False)] * 10)
 
 
+class Bundles(unittest.TestCase):
+    def test_a_bundle_holds_its_files(self):
+        files = [(0x5100BEEF, "TXT", b"t" * 358), (0x5100BEEF, "PIC", os.urandom(3000)), (0x51000001, "PIC", bytes(32048)),
+                 (0x51000002, "SET", bytes(48))]
+        data = ms.bundle_bytes(0, 0x51, files)
+        self.assertEqual(data[:10], b"MDCB\1\0\4\0\0\x51")
+        self.assertEqual(data, ms.bundle_bytes(0, 0x51, files[::-1]))  # the same files, the same bundle
+        seen, end = [], 16 + 4 * 20
+        for k in range(4):
+            ident, at, packed, size, crc, kind, method, zero = struct.unpack_from("<IIHHIBBH", data, 16 + 20 * k)
+            self.assertEqual((at, zero), (end, 0))
+            raw = data[at:at + packed] if method == 0 else zlib.decompress(data[at:at + packed], -10)
+            self.assertEqual((len(raw), zlib.crc32(raw)), (size, crc))
+            self.assertIn((ident, ms.BUNDLE_KINDS[kind], raw), files)
+            seen.append((ident, kind, method))
+            end = at + packed
+        self.assertEqual(end, len(data))
+        self.assertEqual(seen, [(0x51000001, 0, 1), (0x51000002, 4, 0), (0x5100BEEF, 0, 0), (0x5100BEEF, 2, 1)])
+
+
 if __name__ == "__main__":
     unittest.main()

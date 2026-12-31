@@ -1,0 +1,29 @@
+# The hidden settings (Shift+F10): bundles to single files and back, from the
+# keyboard, closed with Esc and with Shift+F10; F10 alone does nothing. Run it
+# with --md-option wifi=off --sd build/sample.
+expect hello menu: new ST session
+sleep 1
+key 0x44
+key right
+expect two menu: RIGHT at A 2
+combo lshift 0x44
+expect open menu: settings
+sleep 1
+shot bundles
+key right
+expect single sync: downloads in single files
+sleep 1
+shot single
+key 0x30
+key left
+expect bundles sync: downloads in bundles
+key esc
+expect closed menu: settings closed
+combo lshift 0x44
+expect again menu: settings
+combo lshift 0x44
+expect closed2 menu: settings closed
+key right
+expect three menu: RIGHT at A 3
+sleep 1
+shot back

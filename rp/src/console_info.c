@@ -17,6 +17,7 @@
 #include "console_sync.h"
 #include "constants.h"
 #include "debug.h"
+#include "console_bundle.h"
 #include "fb_blit.h"
 #include "fb_chunked.h"
 #include "pico/time.h"
@@ -117,7 +118,11 @@ static void __attribute__((noinline)) name_file(const char *path) {
   unsigned long id = 0;
   char letter;
   int pos;
-  if (strncmp(path, "GAME/", 5) == 0 && sscanf(path + 8, "%8lx", &id) == 1) {
+  if (console_bundle_is(path)) {
+    snprintf(s_now, sizeof s_now, "a bundle of %s", path[0] == 'G'   ? "games' screens and texts"
+                                                    : path[0] == 'M' ? "crackers' menu screens"
+                                                                     : "games' lists of disks");
+  } else if (strncmp(path, "GAME/", 5) == 0 && sscanf(path + 8, "%8lx", &id) == 1) {
     const char *what = strstr(path, ".PIC") ? "title screen"
                        : strstr(path, ".PLY") ? "play screen"
                                               : "text";
@@ -162,10 +167,10 @@ static const char *now_text(const console_info_menu_t *menu, uint32_t now) {
   if (console_sync_busy()) return "asking the server for its catalogue";
   if (!console_sync_current()) return "waiting to ask the server again";
   if (!menu->walk_done) {
-    return console_sync_room_to_fill() ? "looking for what is missing"
-                                       : "paused: the card is short of space";
+    if (!console_sync_room_to_fill()) return "paused: the card is short of space";
+    return menu->walk_waiting ? "some files failed: trying again soon"
+                              : "looking for what is missing";
   }
-  if (menu->walk_missed) return "some files failed: restart to retry";
   const console_count_t *t = console_count_tunes();
   if (console_count_tunes_ready() && t->tunes_here < t->tunes) {
     if (!console_sound_music_on()) return "the tunes wait for the music (F1)";

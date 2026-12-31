@@ -221,8 +221,11 @@
 #define CART_NEW_LIST_OFFSET                                                  \
   (CART_RECENCY_OFFSET + CART_RECENCY_SIZE)            /* $6F10 */
 #define CART_NEW_LIST_SIZE            1200       /* console_new_t, 100 games */
-#define CART_APP_SCRATCH_END                                                  \
+#define CART_INFLATE_OFFSET                                                   \
   (CART_NEW_LIST_OFFSET + CART_NEW_LIST_SIZE)          /* $73C0 */
+#define CART_INFLATE_SIZE             3840       /* console_inflate_t */
+#define CART_APP_SCRATCH_END                                                  \
+  (CART_INFLATE_OFFSET + CART_INFLATE_SIZE)            /* $82C0 */
 
 /* Framebuffer sized for low-res 4 bpp (320 x 200 = 32000 bytes). Sits
  * flush against the top of the 64 KB region: end = $FB0000 exactly,

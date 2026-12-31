@@ -29,6 +29,7 @@ typedef struct {
   download_url_components_t components;
   download_file_t fileUrl;
   int httpStatus;
+  int httpcResult;  // of the last request, HTTPC_RESULT_OK or why it ended
   bool redirectPending;
   bool retryPending;
   bool settling;
@@ -105,6 +106,8 @@ bool download_use(int slot) {
   d = s_slots[slot];
   return true;
 }
+
+static uint32_t s_retries;  // since boot, every slot's
 
 // The temporary file a download writes to: two names in turn, one download
 // after the other, so a finished file can wait for its rename
@@ -376,6 +379,7 @@ static void resultComplete(httpc_result_t httpcResult, u32_t rxContentLen,
   DPRINTF("Request complete: result %d len %u server_response %u err %d\n",
           httpcResult, rxContentLen, srvRes, err);
   req->complete = true;
+  d->httpcResult = (int)httpcResult;
 
   // Followed by download_poll(), with the status held at in progress.
   if (d->redirectPending) {
@@ -542,6 +546,7 @@ download_err_t download_start() {
   d->redirectHops = 0;
   d->hopRetries = 0;
   d->httpStatus = 0;
+  d->httpcResult = 0;
   memset(&d->fileUrl, 0, sizeof(d->fileUrl));
   dropPending();
   download_err_t err = d->filepathTooLong ? DOWNLOAD_URLTOOLONG_ERROR
@@ -621,6 +626,7 @@ download_poll_t download_poll() {
               DOWNLOAD_MAX_REDIRECTS);
     } else {
       d->hopRetries++;
+      s_retries++;
       DPRINTF("Retrying, attempt %d/%d\n", d->hopRetries,
               DOWNLOAD_MAX_HOP_RETRIES);
     }
@@ -750,3 +756,7 @@ const char *download_getFilename() { return d->fileUrl.filename; }
 download_err_t download_getError() { return d->downloadError; }
 
 int download_getHttpStatus() { return d->httpStatus; }
+
+int download_getHttpcResult() { return d->httpcResult; }
+
+uint32_t download_getRetries() { return s_retries; }

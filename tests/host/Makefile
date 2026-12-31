@@ -57,6 +57,13 @@ $(BUILD)/content_fixture/console/CATALOG.BIN: content_fixture.py $(REPO)/tools/m
 	rm -rf $(BUILD)/content_fixture
 	$(PYTHON) content_fixture.py $(BUILD)/content_fixture
 
+# And with bundles (test_console_bundle.c): made again each time, the test changes it.
+$(BUILD)/test_console_bundle: $(BUILD)/bundle_fixture
+.PHONY: $(BUILD)/bundle_fixture
+$(BUILD)/bundle_fixture: bundle_fixture.py $(REPO)/tools/make_sample.py | $(BUILD)
+	rm -rf $@
+	$(PYTHON) bundle_fixture.py $@
+
 $(BUILD):
 	mkdir -p $@
 

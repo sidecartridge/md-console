@@ -105,6 +105,16 @@ bool console_sync_current(void);
  * -1 while it has not been compared with the card's. */
 int console_sync_lists_left(void);
 
+/* Downloads in bundles (docs/content-layout.md) or in single files only: the
+ * app's BUNDLES setting, read at the start; the change is saved. */
+bool console_sync_bundles_on(void);
+void console_sync_set_bundles(bool on);
+/* 1: the bundles' list is here for this catalogue; 0: single files (the
+ * setting, or a host without bundles); -1: not known yet. */
+int console_sync_bundles(void);
+/* A bundle on the card deleted, for a newer one to come. */
+bool console_sync_remove_bundle(const char *path);
+
 /* The card's free space, in megabytes; false until it is known. */
 bool console_sync_free_mb(uint32_t *mb);
 

@@ -1,4 +1,4 @@
-// units: rp/src/console_count.c rp/src/console_content.c rp/src/crc32.c
+// units: rp/src/console_count.c rp/src/console_content.c rp/src/console_bundle.c rp/src/console_inflate.c rp/src/crc32.c
 /* How much of the catalogue is on the card (console_count.c) against a card of
  * the computer's files, counted here another way: file by file from the
  * games. An empty card, one half filled, files arriving at any moment of the
@@ -19,6 +19,7 @@
 #include "test.h"
 
 #define CARD "build/count_card"
+unsigned int __rom_in_ram_start__[0x4000];
 
 static int s_open; /* files and folders open now */
 static void host_path(const char *path, char *out) { snprintf(out, 300, "%s%s", CARD, path); }
@@ -153,7 +154,33 @@ static bool file_of(const a_game_t *g, int f, char *path, uint32_t *size) {
   return g->flags & k_flags[f];
 }
 
+static char bundled[40][40]; /* files that are in a bundle */
+static int n_bundled;
+
+/* A bundle of these games' files `f` (the reader looks at the directory only),
+ * the first of them replaced by a newer catalogue. */
+static void put_bundle(const char *path, int f, int from, int n) {
+  static uint8_t d[16 + 20 * 40];
+  memset(d, 0, sizeof d);
+  memcpy(d, "MDCB", 4);
+  put16(d + 4, 1);
+  put16(d + 6, (unsigned)n);
+  for (int i = 0; i < n; i++) {
+    const a_game_t *g = &games[from + i];
+    uint8_t *e = d + 16 + 20 * i;
+    put32(e, f == 3 ? g->menu : f == 4 ? g->set : g->id);
+    e[16] = (uint8_t)f;
+    e[17] = i == 0 ? 255 : 0;
+    uint32_t size;
+    if (i && file_of(g, f, bundled[n_bundled], &size)) n_bundled++;
+  }
+  put_file(path, d, 16u + 20u * (unsigned)n);
+}
+
 static bool here(const char *path) {
+  for (int i = 0; i < n_bundled; i++) {
+    if (strcmp(bundled[i], path) == 0) return true;
+  }
   char p[300];
   snprintf(p, sizeof p, "%s/console/%s", CARD, path);
   return access(p, F_OK) == 0;
@@ -376,6 +403,28 @@ int main(void) {
   for (int i = 0; i < 2300; i++) console_count_step(now_ms += 20);
   check_figures(__LINE__);
   CHECK_EQ(console_count()->games_here, GAMES);
+
+  /* Files in bundles: arriving while the figures are up, then from the start. */
+  if (system("rm -rf " CARD "/console/GAME " CARD "/console/MENU " CARD "/console/DISK") != 0) return 1;
+  console_count_again();
+  count_up();
+  check_figures(__LINE__);
+  arrive("GAME/51/BUNDLE.BND", false);
+  put_bundle("GAME/51/BUNDLE.BND", 0, 11, 9);
+  console_count_arrived("GAME/51/BUNDLE.BND");
+  put_bundle("MENU/A4/BUNDLE.BND", 3, 20, 14);
+  console_count_arrived("MENU/A4/BUNDLE.BND");
+  put_bundle("DISK/00/BUNDLE.BND", 4, 40, 13);
+  console_count_arrived("DISK/00/BUNDLE.BND");
+  CHECK(n_bundled > 20);
+  check_bytes(__LINE__);
+  file_of(&games[12], 0, path, &before); /* in the bundle too: counted once */
+  arrive(path, true);
+  for (int i = 0; i < 2300; i++) console_count_step(now_ms += 20);
+  check_figures(__LINE__);
+  console_count_again();
+  count_up();
+  check_figures(__LINE__);
 
   /* A memory too small says so, writes nowhere else and gives no figures. */
   mem[7999] = 0xA5A5A5A5u;

@@ -36,6 +36,8 @@ typedef enum {
 #define CONSOLE_SCAN_RETURN 0x1Cu /* Return: the search's match */
 #define CONSOLE_SCAN_BACKSPACE 0x0Eu
 #define CONSOLE_SCAN_LSHIFT 0x2Au  /* with Control and S: the intro again */
+#define CONSOLE_SCAN_RSHIFT 0x36u
+#define CONSOLE_SCAN_SETTINGS 0x44u /* F10, with Shift: the hidden settings */
 #define CONSOLE_SCAN_CONTROL 0x1Du
 #define CONSOLE_SCAN_S 0x1Fu       /* the key, whatever the country's letter */
 

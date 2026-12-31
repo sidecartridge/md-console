@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "console_bundle.h"
 #include "console_content.h"
 #include "ff.h"
 
@@ -137,12 +138,9 @@ static uint32_t item_gone(const char *top, const char *name) {
   return !(*e & LISTED) ? 0 : set ? SET_BYTES : PIC_BYTES;
 }
 
-/* A file of `top` ("GAME", "MENU", "DISK") here, by its name: its size when it
- * was not known to be and is one of those counted, 0 otherwise. */
-static uint32_t item_here(const char *top, const char *name) {
-  uint32_t id;
-  if (!item_name(name, &id)) return 0;
-  const char *ext = name + 9;
+/* A file of `top` ("GAME", "MENU", "DISK") here: its size when it was not
+ * known to be and is one of those counted, 0 otherwise. */
+static uint32_t file_here(const char *top, uint32_t id, const char *ext) {
   if (top[0] == 'G') {
     uint32_t bit = strcmp(ext, "PIC") == 0   ? PIC_HERE
                    : strcmp(ext, "PLY") == 0 ? PLY_HERE
@@ -161,6 +159,19 @@ static uint32_t item_here(const char *top, const char *name) {
   if (*e & SHARED_HERE) return 0;
   *e |= SHARED_HERE;
   return !(*e & LISTED) ? 0 : set ? SET_BYTES : PIC_BYTES;
+}
+
+/* The same by its path ("GAME/99/99DF74D3.PIC"); a bundle's files, each. */
+static uint32_t item_here(const char *path) {
+  uint32_t id, bytes = 0;
+  if (console_bundle_is(path)) {
+    console_bundle_list_t l;
+    const char *ext;
+    if (!console_bundle_list(path, &l)) return 0;
+    while (console_bundle_next(&l, &id, &ext)) bytes += file_here(path, id, ext);
+    return bytes;
+  }
+  return item_name(path + 8, &id) ? file_here(path, id, path + 17) : 0;
 }
 
 static void page_here(int li, const char *name) {
@@ -183,7 +194,9 @@ static void list_folder(const char *folder, int li) {
     if (li >= 0) {
       page_here(li, fi.fname);
     } else {
-      item_here(folder, fi.fname);
+      char item[24];
+      snprintf(item, sizeof item, "%.7s/%.12s", folder, fi.fname);
+      item_here(item);
     }
   }
   f_closedir(&d);
@@ -433,7 +446,7 @@ void console_count_arrived(const char *path) {
   if (strncmp(path, "TILE/", 5) == 0 && path[5] && path[6] == '/') {
     page_here(path[5] == '0' ? 0 : path[5] - 'A' + 1, path + 7);
   } else if (strlen(path) > 8 && path[4] == '/' && path[7] == '/') {
-    s_count.bytes_here += item_here(path, path + 8);
+    s_count.bytes_here += item_here(path);
   }
   s_changed = true;
 }

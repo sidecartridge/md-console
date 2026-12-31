@@ -269,4 +269,10 @@ download_err_t download_getError(void);
  */
 int download_getHttpStatus(void);
 
+/** @brief httpc's result of the last request (httpc_result_t). */
+int download_getHttpcResult(void);
+
+/** @brief Requests sent again after a failure in transit, since boot. */
+uint32_t download_getRetries(void);
+
 #endif  // DOWNLOAD_H
