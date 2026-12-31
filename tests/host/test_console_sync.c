@@ -600,7 +600,9 @@ static int case_no_new(void) {
   game_t g[32];
   publish_all(1, g, catalogue(g), 1);
   power_on(1000ull * MB);
-  CHECK_EQ(new_arrivals(10000), 0);
+  CHECK(console_sync_new_pending());
+  CHECK_EQ(new_arrivals(10000), 1); /* said once: there is none */
+  CHECK(!console_sync_new_pending());
   CHECK_EQ(new_asked, 3);
   CHECK(!console_new_valid());
   want_everything();

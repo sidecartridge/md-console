@@ -82,6 +82,10 @@ int console_index_count(char letter) {
 }
 
 int console_index_load(char letter, uint32_t *ids, uint8_t *flags, int max) {
+  return console_index_part(letter, 0, ids, flags, max);
+}
+
+int console_index_part(char letter, int first, uint32_t *ids, uint8_t *flags, int max) {
   char path[PATH_MAX_LEN];
   console_index_path(letter, path);
   FIL f;
@@ -94,9 +98,10 @@ int console_index_load(char letter, uint32_t *ids, uint8_t *flags, int max) {
   if (f_read(&f, buf, INDEX_HEADER, &got) == FR_OK && got == INDEX_HEADER &&
       memcmp(buf, "MDCI", 4) == 0 && le16(buf + 4) == INDEX_VERSION &&
       le16(buf + 8) == RECORD_BYTES) {
-    int count = le16(buf + 6);
+    int count = le16(buf + 6) - first;
     if (count > max) count = max;
     n = 0;
+    if (first && f_lseek(&f, INDEX_HEADER + (FSIZE_t)first * RECORD_BYTES) != FR_OK) count = 0;
     while (n < count) {
       int batch = count - n < 3 ? count - n : 3;
       if (f_read(&f, buf, (UINT)batch * RECORD_BYTES, &got) != FR_OK ||

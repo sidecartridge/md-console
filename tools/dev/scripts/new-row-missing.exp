@@ -1,0 +1,23 @@
+# The '!' row when a letter's list is not on the card: its game shows no
+# picture of another, does not open, and the row goes on. Run it with
+# --md-option wifi=off on a copy of the sample without INDEX/B.IDX.
+expect hello menu: new ST session
+sleep 1
+key 0x1e
+key up
+key up
+expect new menu: UP at ! 1
+key right
+key right
+key right
+expect fourth menu: RIGHT at ! 4
+expect shown menu: hero Twin Turbos
+key left
+expect third menu: LEFT at ! 3
+expect none menu: no record of ! 3
+sleep 1
+shot none
+key space
+expect stays menu: FIRE at ! 3$
+key right
+expect again menu: hero Twin Turbos

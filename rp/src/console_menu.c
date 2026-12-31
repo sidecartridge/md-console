@@ -102,7 +102,8 @@ static int16_t s_row_pos[CONSOLE_READY_MAX];
 static uint16_t s_ready_focus;
 /* The '!' row (NEW.IDX), between the '*' and '0': the newest homebrew. Its
  * games come from any letter too; each one's place there is looked up when
- * it is needed (new_pos()), the rest a game a frame while the row is in view. */
+ * it is needed (new_pos()), the rest while the row is in view, a few records
+ * of the letters' lists a frame (new_scan()). */
 #define NEW_ROW (-1)
 _Static_assert(CONSOLE_NEW_MAX * sizeof(console_new_t) <= CART_NEW_LIST_SIZE,
                "the newest homebrew outgrew its place in the window");
@@ -112,6 +113,7 @@ static int s_nnew;
 static uint16_t s_new_focus;
 static uint32_t s_new_id;  /* the game there (0: none) */
 static bool s_new_arrived; /* another list on the card: read when browsing */
+static int s_scan_li, s_scan_k; /* the lists being read for the places of its games */
 #if defined(_DEBUG) && (_DEBUG != 0)
 /* Debug builds: test downloads from the card's NETTEST.TXT, fetched after the
  * missing letters, one line each, "host-path card-path" (tools/dev/README.md:
@@ -237,7 +239,7 @@ static int new_pos(int k) {
     g->pos = CONSOLE_NEW_GONE;
   } else if (console_index_record(g->letter, (unsigned)pos, &rec)) {
     g->pos = (int16_t)pos;
-    s_flags[k] = rec.flags;
+    g->flags = s_flags[k] = rec.flags;
   }
   return g->pos;
 }
@@ -337,8 +339,7 @@ static void enter_letter(int li) {
     s_focus = s_new_focus < s_count ? s_new_focus : s_count ? s_count - 1 : 0;
     for (int k = 0; k < s_count; k++) {
       s_ids[k] = s_new[k].id;
-      s_flags[k] = CONSOLE_HAS_TITLE; /* until it is looked up */
-      s_new[k].pos = CONSOLE_NEW_UNKNOWN;
+      s_flags[k] = s_new[k].pos >= 0 ? s_new[k].flags : CONSOLE_HAS_TITLE; /* until looked up */
       if (s_new_id && s_ids[k] == s_new_id) s_focus = k;
     }
   } else {
@@ -415,7 +416,13 @@ static void show_game(int k) {
     return;
   }
   if (s_has_shown && s_shown.id == s_ids[k]) return;
-  if (!console_index_record(game_letter(k), (unsigned)game_pos(k), &s_shown)) return;
+  if (!console_index_record(game_letter(k), (unsigned)game_pos(k), &s_shown)) {
+    /* its list is not on the card: nothing shown, not the game before */
+    DPRINTF("menu: no record of %c %d\n", letter(), k + 1);
+    s_has_shown = false;
+    set_palette(k_grey, &k_grey_roles);
+    return;
+  }
   s_has_shown = true;
   uint16_t pal[16];
   console_roles_t roles;
@@ -835,26 +842,54 @@ static void act(const console_action_t *a, uint32_t now) {
                          0);
   } else if (a->button == CONSOLE_UP || a->button == CONSOLE_DOWN) {
     console_sound_effect(s_li == li ? CONSOLE_SND_EDGE : CONSOLE_SND_LETTER,
-                         s_li + 1);
+                         s_li < 0 ? 0 : s_li + 1);
   }
   if (s_focus != focus || s_li != li) s_focus_at = now;
   DPRINTF("menu: %s%s at %c %d\n", k_names[a->button], a->fast ? " (fast)" : "",
           letter(), s_count ? s_focus + 1 : 0);
 }
 
-/* Straight to row `to` while browsing, at game `focus` of it (-1: where
- * that row was left), as up and down go: the row left keeps its focus, the
- * new one slides in from the side it lies on, its note plays. */
 static void forget_tiles(void);
 
+/* The places of the '!' row's games not looked up yet: the lists of their
+ * letters read once, 16 records (4 sectors) a frame. */
+static void new_scan(void) {
+  uint32_t ids[16];
+  uint8_t flags[16];
+  for (; s_scan_li < CONSOLE_LETTERS; s_scan_li++, s_scan_k = 0) {
+    char c = console_rail_letter(s_scan_li);
+    int unknown = 0;
+    for (int k = 0; k < s_nnew; k++) {
+      unknown += s_new[k].letter == c && s_new[k].pos == CONSOLE_NEW_UNKNOWN;
+    }
+    if (!unknown || s_counts[s_scan_li] < 0) continue;
+    int n = console_index_part(c, s_scan_k, ids, flags, 16);
+    if (n < 0) continue;
+    for (int k = 0; k < s_nnew; k++) {
+      console_new_t *g = &s_new[k];
+      if (g->letter != c || g->pos != CONSOLE_NEW_UNKNOWN) continue;
+      for (int i = 0; i < n; i++) {
+        if (ids[i] != g->id) continue;
+        g->pos = (int16_t)(s_scan_k + i);
+        g->flags = s_flags[k] = flags[i];
+      }
+      if (s_scan_k + n >= s_counts[s_scan_li] && g->pos < 0) g->pos = CONSOLE_NEW_GONE;
+    }
+    s_scan_k += n;
+    if (n == 0) continue; /* a list cut short */
+    return;
+  }
+}
+
 /* Browsing: the '!' row's list read again when another has arrived, and,
- * while the row is in view, its games looked up, one a frame when no
- * direction is held; one that is not in its letter's list leaves the row. */
+ * while the row is in view and no direction is held, its games looked up; one
+ * that is not in its letter's list leaves the row. */
 static void new_row_frame(void) {
   if (s_new_arrived) {
     s_new_arrived = false;
     if (s_li == NEW_ROW) leave_row();
     s_nnew = console_new_load(s_new, CONSOLE_NEW_MAX);
+    s_scan_li = s_scan_k = 0;
     DPRINTF("menu: %d new homebrew games\n", s_nnew);
     if (s_li == NEW_ROW) {
       forget_tiles();
@@ -863,12 +898,9 @@ static void new_row_frame(void) {
     }
   }
   if (s_li != NEW_ROW || console_input_holding(&s_input)) return;
-  for (int k = 0; k < s_nnew; k++) {
-    if (s_new[k].pos != CONSOLE_NEW_UNKNOWN || s_counts[letter_index(s_new[k].letter)] < 0) continue;
-    new_pos(k);
-    break;
-  }
-  if (console_sync_busy()) return; /* its list may be about to change */
+  new_scan();
+  /* its letter's list, or this one, may be about to change */
+  if (console_sync_busy() || console_sync_new_pending()) return;
   for (int k = 0; k < s_nnew; k++) {
     if (s_new[k].pos != CONSOLE_NEW_GONE) continue;
     DPRINTF("menu: %08lX is not in the list of %c\n", (unsigned long)s_new[k].id, s_new[k].letter);
@@ -885,6 +917,9 @@ static void new_row_frame(void) {
   }
 }
 
+/* Straight to row `to` while browsing, at game `focus` of it (-1: where
+ * that row was left), as up and down go: the row left keeps its focus, the
+ * new one slides in from the side it lies on, its note plays. */
 static void go_to(int to, int focus, uint32_t now) {
   s_follow = 0; /* the user goes on from there */
   if (to == s_li && (focus < 0 || focus == s_focus)) return;
@@ -900,7 +935,7 @@ static void go_to(int to, int focus, uint32_t now) {
     s_dir_v = to < from ? -1 : 1;
   }
   s_focus_at = now;
-  console_sound_effect(CONSOLE_SND_LETTER, s_li + 1);
+  console_sound_effect(CONSOLE_SND_LETTER, s_li < 0 ? 0 : s_li + 1);
 }
 
 /* A letter key: its row (a digit: 0), when the letter has games. */
@@ -2218,6 +2253,10 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
     s_counts[li] = console_index_count(console_rail_letter(li));
     DPRINTF("menu: the list of %c arrived, %d games\n", console_rail_letter(li), s_counts[li]);
     char c = console_rail_letter(li);
+    for (int k = 0; k < s_nnew; k++) { /* the '!' row's: looked up again in the new list */
+      if (s_new[k].letter == c) s_new[k].pos = CONSOLE_NEW_UNKNOWN;
+    }
+    s_scan_li = s_scan_k = 0;
     if (li == s_li) {
       forget_tiles(); /* a tile may have changed */
       /* The focus stays on its game, whose place may have changed. */
@@ -2229,9 +2268,6 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
       follow(s_follow);
     } else if (s_li == NEW_ROW) {
       forget_tiles();
-      for (int k = 0; k < s_nnew; k++) { /* looked up again in the new list */
-        if (s_new[k].letter == c) s_new[k].pos = CONSOLE_NEW_UNKNOWN;
-      }
       if (!s_has_shown) s_hero_for = NO_GAME;
     } else if (s_li == READY_ROW) {
       /* its games from that letter may have moved in it */

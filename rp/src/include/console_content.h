@@ -137,6 +137,9 @@ void console_content_file_path(const char *name, char path[CONSOLE_PATH_MAX]);
  * the card. */
 int console_index_load(char letter, uint32_t *ids, uint8_t *flags, int max);
 
+/* The same from game `first` on; also 0 past the last one. */
+int console_index_part(char letter, int first, uint32_t *ids, uint8_t *flags, int max);
+
 /* The k-th record of a letter's index. */
 bool console_index_record(char letter, unsigned k, console_game_t *out);
 
@@ -188,15 +191,15 @@ bool console_ready_save(const console_ready_t *list, int n);
 
 /* The newest homebrew, newest first (NEW.IDX, optional): each game's day
  * (seconds since 1970, UTC) and the letter its index record is in. The same
- * 12 bytes as an entry of the file, whose last two become the game's place in
- * that letter once it has been looked up. */
+ * 12 bytes as an entry of the file, whose last three become the game's flags
+ * and its place in that letter once it has been looked up. */
 #define CONSOLE_NEW_MAX 100
 #define CONSOLE_NEW_UNKNOWN (-1) /* not looked up, or its list not on the card */
 #define CONSOLE_NEW_GONE (-2)    /* not in its letter's list */
 typedef struct {
   uint32_t id, date;
   char letter;
-  uint8_t reserved;
+  uint8_t flags;
   int16_t pos;
 } console_new_t;
 /* True when the card's NEW.IDX is whole and belongs to its CATALOG.BIN. */

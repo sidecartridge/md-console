@@ -243,6 +243,19 @@ int main(void) {
   CHECK(!console_new_valid());
   f_unlink(new_path);
   CHECK_EQ(console_new_load(fresh, CONSOLE_NEW_MAX), 0); /* none */
+  f_open(&nf, new_path, FA_WRITE | FA_CREATE_ALWAYS); /* the fixture as it was */
+  f_write(&nf, whole, sizeof whole, &io);
+  f_close(&nf);
+
+  /* A letter's list in parts. */
+  uint32_t part_ids[4];
+  uint8_t part_flags[4];
+  CHECK_EQ(console_index_part('B', 1, part_ids, part_flags, 4), 1);
+  CHECK_EQ(part_ids[0], 0xC19C3616u);
+  CHECK_EQ(part_flags[0], 2 | 4);
+  CHECK_EQ(console_index_part('B', 0, part_ids, part_flags, 1), 1);
+  CHECK_EQ(part_ids[0], 0x1CCEC09Eu);
+  CHECK_EQ(console_index_part('B', 2, part_ids, part_flags, 4), 0); /* past the last */
 
   /* The tunes' list. */
   CHECK_EQ(console_tunes_count(), 2);

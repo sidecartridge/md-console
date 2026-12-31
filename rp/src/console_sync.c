@@ -788,9 +788,10 @@ static bool finished(uint32_t now, console_fetch_t r, console_arrival_t *out) {
     return false;
   }
   if (got == GET_NEW) {
-    if (r == CONSOLE_FETCH_DONE && console_new_valid()) {
+    bool valid = r == CONSOLE_FETCH_DONE && console_new_valid();
+    if (valid || s_new_tries == 0) {
       s_new_tries = 0;
-      DPRINTF("sync: the newest homebrew's list updated\n");
+      DPRINTF("sync: the newest homebrew's list %s\n", valid ? "updated" : "is not there");
       out->letter = -1;
       snprintf(out->path, sizeof out->path, "NEW.IDX");
       return true;
@@ -965,6 +966,10 @@ bool console_sync_failed(const char *path, uint32_t now) {
 }
 
 bool console_sync_current(void) { return s_state == SYNC_DONE; }
+
+bool console_sync_new_pending(void) {
+  return s_state == SYNC_DONE && (!s_new_checked || s_new_tries > 0 || s_get == GET_NEW);
+}
 
 bool console_sync_busy(void) {
   return s_state != SYNC_DONE && s_state != SYNC_WAIT && s_state != SYNC_OUTDATED;
