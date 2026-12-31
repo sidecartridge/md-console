@@ -53,7 +53,7 @@ bool console_title_matches(const char *title, const char *query) {
 /* ---- The title file ---- */
 
 /* The file is written a whole sector at a time, from offset 0: FatFs is
- * tiny (one sector buffer for the volume), and a 44-byte write between two
+ * tiny (one sector buffer for the volume), and a 48-byte write between two
  * record reads would flush and reload that buffer every record. Whole aligned
  * sectors go to the card around it, so the index's sector stays in it. */
 #define OUT_SECTOR 512u
@@ -205,6 +205,12 @@ void console_search_keep(uint32_t serial) {
   uint32_t have = 0;
   s_ready = file_serial(&have) && have == serial;
   if (!s_ready) build_start(serial);
+}
+
+void console_search_pause(void) {
+  if (!s_build) return;
+  build_abort();
+  s_checked = false; /* built again from the start */
 }
 
 bool console_search_ready(void) { return s_ready; }

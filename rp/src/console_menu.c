@@ -88,6 +88,8 @@ typedef struct {
 static console_input_t s_input;
 static int s_counts[CONSOLE_LETTERS]; /* -1: the letter's index is not here */
 static uint16_t s_focus_of[CONSOLE_LETTERS];
+static uint32_t s_id_of[CONSOLE_LETTERS]; /* the game there: its place may change (0: none) */
+static uint32_t s_follow;             /* the game in focus, gone from its letter's new list */
 static int s_li;                      /* the row in view: a letter, or READY_ROW */
 /* The '*' row (READY.BIN), before '0': the game last played, and only it,
  * where the menu starts after the way back from a game. It comes from any
@@ -256,6 +258,16 @@ static void mark_played(uint32_t id, char c) {
   DPRINTF("menu: %08lX played, the '*' row\n", (unsigned long)id);
 }
 
+/* The row in view left for another: its focus is kept, by its game. */
+static void leave_row(void) {
+  if (s_li == READY_ROW) {
+    s_ready_focus = (uint16_t)s_focus;
+  } else {
+    s_focus_of[s_li] = (uint16_t)s_focus;
+    s_id_of[s_li] = s_focus < s_count ? s_ids[s_focus] : 0;
+  }
+}
+
 static void enter_letter(int li) {
   s_li = li;
   if (li == READY_ROW) {
@@ -266,7 +278,10 @@ static void enter_letter(int li) {
                   ? console_index_load(letter(), s_ids, s_flags, MAX_LETTER_GAMES)
                   : 0;
     if (s_count < 0) s_count = 0;
-    s_focus = s_focus_of[li] < s_count ? s_focus_of[li] : 0;
+    s_focus = s_focus_of[li] < s_count ? s_focus_of[li] : s_count ? s_count - 1 : 0;
+    for (int k = 0; s_id_of[li] && k < s_count; k++) {
+      if (s_ids[k] == s_id_of[li]) s_focus = k;
+    }
   }
   s_scroll = console_row_scroll(s_focus);
   s_focus_at = now_ms();
@@ -654,6 +669,7 @@ static void act(const console_action_t *a, uint32_t now) {
     search_act(a, now);
     return;
   }
+  s_follow = 0; /* the user goes on from here */
   if (s_mode == MODE_LAUNCH) {
     act_launch(a);
     return;
@@ -721,11 +737,7 @@ static void act(const console_action_t *a, uint32_t now) {
       int to = s_li + (a->button == CONSOLE_UP ? -1 : 1);
       s_dir_v = a->button == CONSOLE_UP ? -1 : 1;
       if (to >= (s_nready > 0 ? READY_ROW : 0) && to < CONSOLE_LETTERS) {
-        if (s_li == READY_ROW) {
-          s_ready_focus = (uint16_t)s_focus;
-        } else {
-          s_focus_of[s_li] = (uint16_t)s_focus;
-        }
+        leave_row();
         enter_letter(to);
         s_slide = a->button == CONSOLE_UP ? -ROW_SLIDE : ROW_SLIDE;
       }
@@ -766,13 +778,12 @@ static void act(const console_action_t *a, uint32_t now) {
  * new one slides in from the side it lies on, its note plays. */
 static void go_to(int to, int focus, uint32_t now) {
   if (to == s_li && (focus < 0 || focus == s_focus)) return;
-  if (s_li == READY_ROW) {
-    s_ready_focus = (uint16_t)s_focus;
-  } else {
-    s_focus_of[s_li] = (uint16_t)s_focus;
-  }
+  leave_row();
   int from = s_li;
-  if (focus >= 0) s_focus_of[to] = (uint16_t)focus;
+  if (focus >= 0) {
+    s_focus_of[to] = (uint16_t)focus;
+    s_id_of[to] = 0;
+  }
   enter_letter(to);
   if (to != from) {
     s_slide = to < from ? -ROW_SLIDE : ROW_SLIDE;
@@ -827,6 +838,8 @@ static struct {
   int len, n, sel, top;
   bool done, logged;
   bool waiting; /* asked before the titles were ready: asked again then */
+  uint32_t keep; /* the match to mark again when it is */
+  bool missing; /* the one picked is in no list now */
 } s_find;
 #define s_hits ((console_hit_t *)s_strip)
 
@@ -834,6 +847,8 @@ static void search_restart(void) {
   s_find.sel = s_find.top = s_find.n = 0;
   s_find.done = false;
   s_find.logged = false;
+  s_find.keep = 0;
+  s_find.missing = false;
   s_find.waiting = !console_search_ready();
   console_search_start(s_find.query, s_hits, SEARCH_HITS);
 }
@@ -851,26 +866,34 @@ static void close_search(void) {
   s_mode = MODE_BROWSE;
 }
 
+/* Where a game is now, its letter in *li (first tried there): its place, and
+ * even its letter, may have changed since they were read. -1 when it is in
+ * no list on the card. */
+static int find_game(int *li, uint32_t id) {
+  int pos = -1;
+  if (*li >= 0 && *li < CONSOLE_LETTERS) pos = console_index_find(console_rail_letter(*li), id);
+  for (int i = 0; pos < 0 && i < CONSOLE_LETTERS; i++) {
+    pos = console_index_find(console_rail_letter(i), id);
+    if (pos >= 0) *li = i;
+  }
+  return pos < s_counts[*li] ? pos : -1;
+}
+
 static void pick_search(uint32_t now) {
   if (s_find.sel >= s_find.n) {
     console_sound_effect(CONSOLE_SND_DENIED, 0);
     return;
   }
   console_hit_t hit = s_hits[s_find.sel];
-  close_search();
-  /* Where the game is now: its place, and even its letter, may have changed
-   * since the titles' file was built. */
-  int li = hit.li, pos = -1;
-  if (li < CONSOLE_LETTERS) pos = console_index_find(console_rail_letter(li), hit.id);
-  for (int i = 0; pos < 0 && i < CONSOLE_LETTERS; i++) {
-    li = i;
-    pos = console_index_find(console_rail_letter(i), hit.id);
-  }
-  if (pos < 0 || pos >= s_counts[li]) {
+  int li = hit.li, pos = find_game(&li, hit.id);
+  if (pos < 0) { /* the window stays, and says so */
     DPRINTF("menu: search picked %s, not in the lists\n", hit.title);
+    s_find.missing = true;
     console_sound_effect(CONSOLE_SND_DENIED, 0);
     return;
   }
+  close_search();
+  s_follow = 0;
   go_to(li, pos, now);
   DPRINTF("menu: search picked %c %d, %s\n", console_rail_letter(li), pos + 1, hit.title);
 }
@@ -912,14 +935,27 @@ static bool search_key(uint8_t scancode, uint32_t now) {
 
 /* Up and down through the matches, fire shows the one marked. */
 static void search_act(const console_action_t *a, uint32_t now) {
+  s_find.missing = false;
   if (a->button == CONSOLE_UP && s_find.sel > 0) s_find.sel--;
   if (a->button == CONSOLE_DOWN && s_find.sel + 1 < s_find.n) s_find.sel++;
   if (a->button == CONSOLE_FIRE) pick_search(now);
 }
 
 static void search_frame(void) {
-  if (s_find.waiting && console_search_ready()) search_restart(); /* the titles are ready */
+  if (!console_search_ready()) {
+    s_find.waiting = true;
+  } else if (s_find.waiting) { /* the titles are ready: asked again, on the same match */
+    uint32_t id = s_find.sel < s_find.n ? s_hits[s_find.sel].id : 0;
+    search_restart();
+    s_find.keep = id;
+  }
   if (!s_find.done) s_find.n = console_search_poll(SEARCH_SCAN_US, &s_find.done);
+  if (s_find.done && s_find.keep) {
+    for (int k = 0; k < s_find.n; k++) {
+      if (s_hits[k].id == s_find.keep) s_find.sel = k;
+    }
+    s_find.keep = 0;
+  }
   if (s_find.done && !s_find.waiting && !s_find.logged && s_find.len) {
     s_find.logged = true;
     DPRINTF("menu: search \"%s\", %d found\n", s_find.query, s_find.n);
@@ -943,7 +979,10 @@ static void draw_search(void) {
   }
   const char *status;
   char count[48];
-  if (!console_search_ready()) {
+  if (s_find.missing) {
+    status = console_sync_busy() ? "Its list is on its way: try again soon."
+                                 : "It is not in the lists on the card.";
+  } else if (!console_search_ready()) {
     status = "Getting the titles ready...";
   } else if (!s_find.len) {
     status = "Type part of a title.";
@@ -2032,6 +2071,25 @@ static int wants(console_want_t *w, uint32_t now) {
   return n;
 }
 
+/* The tiles read again. In a preview their memory is the picture's, and they
+ * are forgotten already. */
+static void forget_tiles(void) {
+  if (s_mode == MODE_BROWSE || s_mode == MODE_SEARCH) memset(s_tiles, 0, sizeof s_tiles);
+}
+
+/* The game in focus is not in its letter's new list: the menu goes to the
+ * letter that has it now or, when that letter's list is still on its way,
+ * once it arrives. */
+static void follow(uint32_t id) {
+  int li = s_li, pos = find_game(&li, id);
+  s_follow = pos < 0 ? id : 0;
+  if (pos < 0) return;
+  s_focus_of[li] = (uint16_t)pos;
+  s_id_of[li] = 0;
+  forget_tiles();
+  enter_letter(li);
+}
+
 /* A file that arrived: the tile or the picture it belongs to, again. */
 static void arrived(const console_arrival_t *a, uint32_t now) {
   if (a->letter < 0) console_sound_arrived(a->path);
@@ -2041,23 +2099,19 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
     DPRINTF("menu: the list of %c arrived, %d games\n", console_rail_letter(li), s_counts[li]);
     char c = console_rail_letter(li);
     if (li == s_li) {
-      memset(s_tiles, 0, sizeof s_tiles); /* a tile may have changed */
-      /* The focus stays on its game, whose place may have changed; on the
-       * same place when the game is gone. */
+      forget_tiles(); /* a tile may have changed */
+      /* The focus stays on its game, whose place may have changed. */
       uint32_t id = s_focus < s_count ? s_ids[s_focus] : 0;
-      s_focus_of[li] = (uint16_t)s_focus;
+      leave_row();
       enter_letter(li);
-      for (int k = 0; id && k < s_count; k++) {
-        if (s_ids[k] != id) continue;
-        s_focus = k;
-        s_scroll = console_row_scroll(s_focus);
-        break;
-      }
+      if (id && (s_focus >= s_count || s_ids[s_focus] != id)) follow(id);
+    } else if (s_follow && console_index_find(c, s_follow) >= 0) {
+      follow(s_follow);
     } else if (s_li == READY_ROW) {
       /* its games from that letter may have moved in it */
       for (int i = 0; i < s_nready; i++) {
         if (s_ready[i].letter == c) {
-          memset(s_tiles, 0, sizeof s_tiles);
+          forget_tiles();
           load_ready_row();
           if (s_focus >= s_count) s_focus = s_count ? s_count - 1 : 0;
           break;
@@ -2129,6 +2183,7 @@ static void keep_titles(void) {
     serial = cat.serial;
   }
   was_busy = busy;
+  if (busy) console_search_pause(); /* no index open while they are replaced */
   if (!busy && have_serial) console_search_keep(serial);
 }
 

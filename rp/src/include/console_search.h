@@ -39,6 +39,11 @@ bool console_title_matches(const char *title, const char *query);
  * records a frame, as SEARCH.TMP renamed when whole. */
 void console_search_keep(uint32_t serial);
 
+/* The file being built given up, its letter's index closed, and built again at
+ * the next console_search_keep(): while the catalogue is updated, since FatFs
+ * neither deletes nor renames an open file and the index would stay old. */
+void console_search_pause(void);
+
 /* True while SEARCH.BIN matches the catalogue. */
 bool console_search_ready(void);
 

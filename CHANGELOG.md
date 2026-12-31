@@ -4,8 +4,10 @@
 
 - Search opens the game you picked. While the catalogue was being updated it could open
   the game before it in the list.
-- The game on the screen stays there when its letter's list is updated. Before, the menu
-  could move to another game by itself.
+- The game on the screen stays there when its letter's list is updated, and each letter
+  remembers its game. Before, the menu could move to another game by itself.
+- An update of the catalogue that the card interrupts is tried again. Before, a letter
+  could keep its old list.
 - A search typed while the titles are being prepared finds its games once they are ready.
   Before, it stayed on "No game found." until another key was pressed.
 

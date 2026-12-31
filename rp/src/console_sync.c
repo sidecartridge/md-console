@@ -581,6 +581,14 @@ static int nearest_letter(void) {
   return -1;
 }
 
+/* `fresh` in the place of `path`; false when the card did not let it (an open
+ * file, a card error): nothing may then pass for updated. */
+static bool replace_file(const char *fresh, const char *path) {
+  FRESULT r = f_unlink(path);
+  if (r != FR_OK && r != FR_NO_FILE && r != FR_NO_PATH) return false;
+  return f_rename(fresh, path) == FR_OK;
+}
+
 /* The letter just fetched: changed game files dropped, its index replaced. */
 static int __attribute__((noinline)) finish_letter(uint32_t now) {
   int i = s_letter;
@@ -594,13 +602,17 @@ static int __attribute__((noinline)) finish_letter(uint32_t now) {
     fail(now, "a list's comparison");
     return -1;
   }
-  f_unlink(path);
-  bool ok = f_rename(fresh, path) == FR_OK;
+  if (!replace_file(fresh, path)) {
+    f_unlink(fresh);
+    s_letter = -1;
+    fail(now, "a list's replacement");
+    return -1;
+  }
   DPRINTF("sync: the list of %c updated, %u games\n", letter_char(i),
           (unsigned)s_fresh.letter[i].games);
   s_letters &= ~(1u << i);
   s_letter = -1;
-  return ok ? i : -1;
+  return i;
 }
 
 /* The catalogue just fetched, into s_fresh; false once it has been dealt
@@ -670,14 +682,18 @@ static void commit(uint32_t now) {
     }
     drop_changed_tunes(fresh);
     path_of("MUSIC/TUNES.IDX", path);
-    f_unlink(path);
-    f_rename(fresh, path);
+    if (!replace_file(fresh, path)) {
+      fail(now, "the tunes' list");
+      return;
+    }
     console_sound_tunes_changed(); /* the wanted tune's size and CRC again */
   }
   path_of("CATALOG.BIN", path);
   path_of("CATALOG.NEW", fresh);
-  f_unlink(path);
-  f_rename(fresh, path);
+  if (!replace_file(fresh, path)) {
+    fail(now, "the catalogue's replacement");
+    return;
+  }
   DPRINTF("sync: the catalogue is up to date (serial %lu)\n", (unsigned long)s_fresh.serial);
   s_state = SYNC_DONE;
 }

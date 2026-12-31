@@ -17,6 +17,8 @@
 
 uint32_t time_us_32(void) { return 0; } /* every scan runs to its end */
 
+static int open_files;
+
 static void host_path(char *out, size_t n, const char *path) { snprintf(out, n, "%s%s", ROOT, path); }
 
 FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
@@ -26,6 +28,7 @@ FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
   fp->data = NULL;
   if (mode & FA_WRITE) {
     fp->host = fopen(host, "wb");
+    open_files++;
     return fp->host ? FR_OK : FR_NO_FILE;
   }
   FILE *f = fopen(host, "rb");
@@ -39,6 +42,7 @@ FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
   fp->data = data;
   fp->size = (FSIZE_t)got;
   fp->pos = 0;
+  open_files++;
   return FR_OK;
 }
 FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br) {
@@ -54,6 +58,7 @@ FRESULT f_lseek(FIL *fp, FSIZE_t ofs) {
   return FR_OK;
 }
 FRESULT f_close(FIL *fp) {
+  open_files--;
   if (fp->host) fclose(fp->host);
   fp->host = NULL;
   free((void *)fp->data);
@@ -112,6 +117,20 @@ int main(void) {
   CHECK_EQ(f_stat(path, &fi), FR_OK);
   CHECK_EQ(fi.fsize, 16u + 2u * 48u); /* B's two games */
   console_search_keep(7);
+  CHECK(console_search_ready());
+
+  /* An update begins in the middle of a build: no file stays open, and the
+   * titles are built when it is over, for the same catalogue or another. */
+  f_unlink(path);
+  console_search_keep(9);
+  for (int i = 0; i < 3; i++) console_search_keep(9);
+  console_search_pause();
+  CHECK_EQ(open_files, 0);
+  CHECK(!console_search_ready());
+  for (int i = 0; i < 200 && !console_search_ready(); i++) console_search_keep(9);
+  CHECK(console_search_ready());
+  CHECK_EQ(open_files, 0);
+  console_search_pause(); /* nothing being built: nothing changes */
   CHECK(console_search_ready());
 
   /* Queries. */

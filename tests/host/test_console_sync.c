@@ -34,6 +34,7 @@
 static uint64_t card_free;
 static const char *bad_file; /* reading past its first 1 KB fails */
 static FILE *bad_open;
+static const char *held_file; /* someone has it open: FatFs does not delete it */
 
 static void host_path(const char *path, char *out) { snprintf(out, 300, "%s%s", CARD, path); }
 
@@ -70,6 +71,7 @@ FRESULT f_stat(const char *path, FILINFO *fno) {
   return FR_OK;
 }
 FRESULT f_unlink(const char *path) {
+  if (held_file && strstr(path, held_file)) return FR_LOCKED;
   char p[300];
   struct stat st;
   host_path(path, p);
@@ -529,6 +531,32 @@ static int case_card_error(void) {
   TEST_END();
 }
 
+/* A list, then the catalogue itself, open elsewhere when they are replaced:
+ * neither passes for updated, and both are once they are let go. On
+ * case_fill's card. */
+static int case_held_file(void) {
+  game_t g[32];
+  int n = catalogue(g);
+  for (int i = 0; i < A_GAMES; i++) g[i].version = 2;
+  publish_all(2, g, n, 1);
+  held_file = "INDEX/A.IDX";
+  card_free = 1000ull * MB;
+  console_sync_init(true);
+  passes(400);
+  CHECK_EQ(on_host("CATALOG.BIN")->fetches, 1);
+  uint32_t serial = 0;
+  CHECK(console_catalog_serial(&serial) && serial == 1); /* still the old one */
+  held_file = "CATALOG.BIN";
+  passes(2000);
+  CHECK(console_catalog_serial(&serial) && serial == 1);
+  held_file = NULL;
+  passes(4000);
+  CHECK(console_catalog_serial(&serial) && serial == 2);
+  want_everything();
+  CHECK_EQ(stale_files(), 0);
+  TEST_END();
+}
+
 static int case_look_ahead(void) {
   game_t g[32];
   publish_all(1, g, catalogue(g), 1);
@@ -560,6 +588,8 @@ int main(void) {
   failed |= run("a changed catalogue", case_update, false);
   failed |= run("an empty card filled again", case_fill, true);
   failed |= run("a card error in an update", case_card_error, false);
+  failed |= run("an empty card filled once more", case_fill, true);
+  failed |= run("a file held open in an update", case_held_file, false);
   failed |= run("a full card", case_full, true);
   failed |= run("a full card recovers", case_recovers, true);
   failed |= run("a card short of space", case_short, true);
