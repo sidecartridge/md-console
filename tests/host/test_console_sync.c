@@ -35,6 +35,7 @@ static uint64_t card_free;
 static const char *bad_file; /* reading past its first 1 KB fails */
 static FILE *bad_open;
 static const char *held_file; /* someone has it open: FatFs does not delete it */
+static const char *lost_name; /* nothing can be renamed to it */
 
 static void host_path(const char *path, char *out) { snprintf(out, 300, "%s%s", CARD, path); }
 
@@ -84,6 +85,7 @@ FRESULT f_rename(const char *from, const char *to) {
   char a[300], b[300];
   host_path(from, a);
   host_path(to, b);
+  if (lost_name && strstr(to, lost_name)) return FR_DISK_ERR;
   if (access(b, F_OK) == 0) return FR_EXIST;
   return rename(a, b) == 0 ? FR_OK : FR_NO_FILE;
 }
@@ -538,7 +540,7 @@ static int case_held_file(void) {
   game_t g[32];
   int n = catalogue(g);
   for (int i = 0; i < A_GAMES; i++) g[i].version = 2;
-  publish_all(2, g, n, 1);
+  publish_all(2, g, n, 2);
   held_file = "INDEX/A.IDX";
   card_free = 1000ull * MB;
   console_sync_init(true);
@@ -546,6 +548,14 @@ static int case_held_file(void) {
   CHECK_EQ(on_host("CATALOG.BIN")->fetches, 1);
   uint32_t serial = 0;
   CHECK(console_catalog_serial(&serial) && serial == 1); /* still the old one */
+  held_file = NULL;
+  lost_name = "INDEX/A.IDX";
+  passes(2000);
+  CHECK(console_catalog_serial(&serial) && serial == 1);
+  lost_name = NULL;
+  held_file = "MUSIC/TUNES.IDX";
+  passes(2000);
+  CHECK(console_catalog_serial(&serial) && serial == 1);
   held_file = "CATALOG.BIN";
   passes(2000);
   CHECK(console_catalog_serial(&serial) && serial == 1);

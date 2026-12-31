@@ -91,6 +91,9 @@ const char *console_sync_status(void);
 /* True while the catalogue is being brought up to date. */
 bool console_sync_busy(void);
 
+/* True once every list on the card is the host's catalogue's. */
+bool console_sync_current(void);
+
 /* True while the card has less than the margin and a little more free:
  * look-ahead waits, so the cache never removes what it just fetched. */
 bool console_sync_low_space(void);

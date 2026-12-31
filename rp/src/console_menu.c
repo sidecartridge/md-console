@@ -227,20 +227,33 @@ static void plan_ahead(void);
 
 /* The ready row's games, found in their letters; one no longer there (its
  * letter's index changed) leaves the list. */
+static int find_game(int *li, uint32_t id);
+
 static void load_ready_row(void) {
   int n = 0, kept = 0;
+  bool moved = false;
   for (int i = 0; i < s_nready; i++) {
-    int pos = console_index_find(s_ready[i].letter, s_ready[i].id);
+    int li = 0;
+    while (li < CONSOLE_LETTERS - 1 && console_rail_letter(li) != s_ready[i].letter) li++;
+    int pos = find_game(&li, s_ready[i].id); /* an update may have moved it */
     console_game_t rec;
-    if (pos < 0 || !console_index_record(s_ready[i].letter, (unsigned)pos, &rec)) continue;
+    if (pos < 0 || !console_index_record(console_rail_letter(li), (unsigned)pos, &rec)) {
+      /* its new letter's list may be on its way: gone only once all are here */
+      if (!console_sync_current()) s_ready[kept++] = s_ready[i];
+      continue;
+    }
+    if (s_ready[i].letter != console_rail_letter(li)) {
+      s_ready[i].letter = console_rail_letter(li);
+      moved = true;
+    }
     s_ready[kept++] = s_ready[i];
     s_ids[n] = rec.id;
     s_flags[n] = rec.flags;
-    s_row_letter[n] = s_ready[i].letter;
+    s_row_letter[n] = console_rail_letter(li);
     s_row_pos[n] = (int16_t)pos;
     n++;
   }
-  if (kept != s_nready) {
+  if (kept != s_nready || moved) {
     s_nready = kept;
     console_ready_save(s_ready, s_nready);
   }
@@ -669,7 +682,6 @@ static void act(const console_action_t *a, uint32_t now) {
     search_act(a, now);
     return;
   }
-  s_follow = 0; /* the user goes on from here */
   if (s_mode == MODE_LAUNCH) {
     act_launch(a);
     return;
@@ -722,6 +734,7 @@ static void act(const console_action_t *a, uint32_t now) {
             shot + 1, s_shots);
     return;
   }
+  if (a->button != CONSOLE_FIRE) s_follow = 0; /* the user goes on from here */
   int focus = s_focus, li = s_li;
   switch (a->button) {
     case CONSOLE_LEFT:
@@ -777,6 +790,7 @@ static void act(const console_action_t *a, uint32_t now) {
  * that row was left), as up and down go: the row left keeps its focus, the
  * new one slides in from the side it lies on, its note plays. */
 static void go_to(int to, int focus, uint32_t now) {
+  s_follow = 0; /* the user goes on from there */
   if (to == s_li && (focus < 0 || focus == s_focus)) return;
   leave_row();
   int from = s_li;
@@ -893,7 +907,6 @@ static void pick_search(uint32_t now) {
     return;
   }
   close_search();
-  s_follow = 0;
   go_to(li, pos, now);
   DPRINTF("menu: search picked %c %d, %s\n", console_rail_letter(li), pos + 1, hit.title);
 }
@@ -2110,7 +2123,7 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
     } else if (s_li == READY_ROW) {
       /* its games from that letter may have moved in it */
       for (int i = 0; i < s_nready; i++) {
-        if (s_ready[i].letter == c) {
+        if (s_ready[i].letter == c || console_index_find(c, s_ready[i].id) >= 0) {
           forget_tiles();
           load_ready_row();
           if (s_focus >= s_count) s_focus = s_count ? s_count - 1 : 0;

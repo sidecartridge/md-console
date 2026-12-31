@@ -121,12 +121,32 @@ int main(void) {
 
   /* An update begins in the middle of a build: no file stays open, and the
    * titles are built when it is over, for the same catalogue or another. */
+  char long_idx[CONSOLE_PATH_MAX];
+  static uint8_t kept[16 + 128 * 2], many[16 + 128 * 20]; /* read in several frames */
+  FIL b;
+  UINT got = 0;
+  console_index_path('B', long_idx);
+  CHECK_EQ(f_open(&b, long_idx, FA_READ), FR_OK);
+  CHECK_EQ(f_read(&b, kept, sizeof kept, &got), FR_OK);
+  f_close(&b);
+  CHECK_EQ(got, sizeof kept);
+  memcpy(many, kept, sizeof kept);
+  many[6] = 20;
+  f_open(&b, long_idx, FA_WRITE | FA_CREATE_ALWAYS);
+  f_write(&b, many, sizeof many, &got);
+  f_close(&b);
   f_unlink(path);
   console_search_keep(9);
-  for (int i = 0; i < 3; i++) console_search_keep(9);
-  console_search_pause();
-  CHECK_EQ(open_files, 0);
-  CHECK(!console_search_ready());
+  for (int steps = 1; steps <= 12; steps++) {
+    for (int i = 0; i < steps && !console_search_ready(); i++) console_search_keep(9);
+    if (console_search_ready()) break;
+    console_search_pause();
+    CHECK_EQ(open_files, 0);
+    CHECK(!console_search_ready());
+  }
+  f_open(&b, long_idx, FA_WRITE | FA_CREATE_ALWAYS); /* the fixture as it was */
+  f_write(&b, kept, sizeof kept, &got);
+  f_close(&b);
   for (int i = 0; i < 200 && !console_search_ready(); i++) console_search_keep(9);
   CHECK(console_search_ready());
   CHECK_EQ(open_files, 0);

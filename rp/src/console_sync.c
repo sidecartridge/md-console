@@ -934,6 +934,8 @@ bool console_sync_failed(const char *path, uint32_t now) {
   return failed_lately(&w, now);
 }
 
+bool console_sync_current(void) { return s_state == SYNC_DONE; }
+
 bool console_sync_busy(void) {
   return s_state != SYNC_DONE && s_state != SYNC_WAIT && s_state != SYNC_OUTDATED;
 }
