@@ -42,3 +42,5 @@ tunes = [(1, b"MDCY" + b"\0" * 76 + b"\1" * 14 * 3, 3, "Rollout tune 2", "Jochen
 tunes_idx = ms.tunes_idx_bytes(tunes)
 (out / "MUSIC" / "TUNES.IDX").write_bytes(tunes_idx)
 (out / "CATALOG.BIN").write_bytes(ms.catalog_bytes(42, 1766140800, indexes, tunes_idx))
+(out / "NEW.IDX").write_bytes(ms.new_idx_bytes(42, [(0xC19C3616, 1798675200, "B"), (0x12345678, 1765152000, "0"),
+                                                    (0x1CCEC09E, 1765152000, "?")]))

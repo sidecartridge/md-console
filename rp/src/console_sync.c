@@ -39,7 +39,7 @@ typedef enum {
 } sync_state_t;
 
 /* What the download on its way is. */
-typedef enum { GET_NONE, GET_CATALOG, GET_LETTER, GET_TUNES, GET_WANT, GET_EXTRA } get_t;
+typedef enum { GET_NONE, GET_CATALOG, GET_LETTER, GET_TUNES, GET_NEW, GET_WANT, GET_EXTRA } get_t;
 
 static sync_state_t s_state = SYNC_WAIT;
 static get_t s_get = GET_NONE;
@@ -48,6 +48,11 @@ static console_catalog_t s_fresh;
 static uint32_t s_letters; /* still to fetch, bit per letter */
 static bool s_tunes;
 static int s_letter = -1;  /* the one on its way */
+/* NEW.IDX, optional: asked for once the catalogue is current and the card's
+ * is not its own, a few times at most (the host may have none). */
+#define NEW_TRIES 3
+static bool s_new_checked;
+static int s_new_tries;
 static int s_focus = 1;    /* the letter in view */
 
 static console_want_t s_wants[CONSOLE_WANTS_MAX];
@@ -782,6 +787,17 @@ static bool finished(uint32_t now, console_fetch_t r, console_arrival_t *out) {
     s_dropped = false;
     return false;
   }
+  if (got == GET_NEW) {
+    if (r == CONSOLE_FETCH_DONE && console_new_valid()) {
+      s_new_tries = 0;
+      DPRINTF("sync: the newest homebrew's list updated\n");
+      out->letter = -1;
+      snprintf(out->path, sizeof out->path, "NEW.IDX");
+      return true;
+    }
+    s_retry_at = now + RETRY_MS;
+    return false;
+  }
   if (r == CONSOLE_FETCH_FAILED) {
     fail(now, got == GET_CATALOG ? "the catalogue" : got == GET_TUNES ? "the tunes' list" : "a list");
     s_letter = -1;
@@ -820,6 +836,15 @@ static void next_download(uint32_t now) {
   if (s_state == SYNC_LETTERS && (s_letters & 1u << s_focus)) {
     fetch_letter(s_focus); /* the letter in view before anything */
     return;
+  }
+  if (s_new_tries > 0 && s_state == SYNC_DONE && (int32_t)(now - s_retry_at) >= 0) {
+    char dest[CONSOLE_PATH_MAX];
+    path_of("NEW.IDX", dest);
+    if (console_net_fetch("console/NEW.IDX", dest, 0, 0)) {
+      s_new_tries--;
+      s_get = GET_NEW;
+      return;
+    }
   }
   if (serve_wants(now)) return;
   if (s_state == SYNC_LETTERS) {
@@ -877,6 +902,11 @@ bool console_sync_poll(uint32_t now, console_arrival_t *out) {
     } else if (r != CONSOLE_FETCH_BUSY && r != CONSOLE_FETCH_IDLE) {
       arrived = finished(now, r, out);
     }
+  }
+  if (s_state == SYNC_DONE && !s_new_checked) {
+    s_new_checked = true;
+    s_new_tries = console_new_valid() ? 0 : NEW_TRIES;
+    s_retry_at = now;
   }
   if (s_get == GET_NONE) next_download(now);
   /* The second slot: its file reported when this poll has not reported one

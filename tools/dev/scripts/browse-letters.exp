@@ -24,9 +24,10 @@ hold down 30
 expect z menu: DOWN at Z
 shot z
 hold up 30
-expect zero menu: UP at 0
-shot zero
-# twenty letters down from 0: T
+expect new menu: UP at ! 1
+shot new
+# twenty-one rows down from '!', the sample's newest homebrew: T
+key down
 key down
 key down
 key down

@@ -1,6 +1,7 @@
 # The '*' row holds only the game last played (run with --realtime on an empty
 # card; the published host): B17 Flying Fortress has its disks fetched in its
-# preview but is not played, so up from '0' stays on '0', and after a cold
+# preview but is not played, so up from '0' finds no '*' row (it stays on '0',
+# or goes to '!' when the newest homebrew's list is there), and after a cold
 # reset the menu starts at A. launch.exp, reset-to-menu.exp and back-where-
 # left.exp cover the row after a game.
 expect hello ST hello #1: machine
@@ -20,7 +21,7 @@ expect a menu: UP at A 1
 key up
 expect zero menu: UP at 0 1
 key up
-expect stays menu: UP at 0 1
+expect stays menu: UP at [0!] 1
 sleep 2
 shot no-star-row
 reset cold

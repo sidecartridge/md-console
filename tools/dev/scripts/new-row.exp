@@ -1,0 +1,40 @@
+# The '!' row, the newest homebrew, between the '*' and 0, on the sample with
+# its NEW.IDX (tools/make_sample.py: games with a picture, a day
+# apart): up from 0 enters it, its games and their day, the preview and back,
+# a letter key away and back to the game left. Run it with
+# --sd build/sample --md-option wifi=off.
+expect hello menu: new ST session
+sleep 1
+key up
+expect zero menu: UP at 0 1
+key up
+expect new menu: UP at ! 1
+expect hero menu: hero .*
+sleep 1
+shot new
+key right
+expect second menu: RIGHT at ! 2
+key right
+expect third menu: RIGHT at ! 3
+sleep 1
+shot third
+key space
+expect open menu: FIRE at ! 3, preview of .*
+sleep 1
+shot preview
+key up
+expect back menu: UP in the preview, back at ! 3
+key up
+expect end menu: UP at ! 3
+key 0x14
+expect t menu: key T, at T 1
+key 0x21
+expect f menu: key F, at F 1
+key 0x1e
+expect a menu: key A, at A 1
+key up
+expect zero2 menu: UP at 0 1
+key up
+expect again menu: UP at ! 3
+key down
+expect zero3 menu: DOWN at 0 1

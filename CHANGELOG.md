@@ -2,6 +2,8 @@
 
 ## v1.1.0 (unreleased)
 
+- New `!` row, before `0`: the 100 newest homebrew games, newest first, each with the day
+  it was added.
 - Search opens the game you picked. While the catalogue was being updated it could open
   the game before it in the list.
 - The game on the screen stays there when its letter's list is updated, and each letter

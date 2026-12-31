@@ -1,0 +1,38 @@
+# The '!' row from an empty card and the network: its list arrives after the
+# letters', a game of it is opened, its disks downloaded, played, and the ST
+# reset: the menu is back on the '*' row with it, the '!' row a step down.
+# Run it with --realtime and an empty card.
+expect list menu: 100 new homebrew games
+sleep 1
+key 0x1e
+sleep 0.5
+key up
+expect zero menu: UP at 0 1
+key up
+expect new menu: UP at ! 1
+expect hero menu: hero .*
+sleep 4
+shot row
+key right
+key right
+expect third menu: RIGHT at ! 3
+sleep 2
+key space
+expect open menu: FIRE at ! 3, preview of .*
+expect disks menu: disks of .* here
+sleep 1
+key space
+expect play menu: PLAY .*
+expect ready menu: disks ready to start .*
+sleep 1
+key space
+expect start menu: START .*
+expect boot launch: .*
+sleep 12
+shot playing
+reset warm
+expect star menu: letter \*, 1 games
+sleep 6
+shot back
+key down
+expect down menu: DOWN at ! 1

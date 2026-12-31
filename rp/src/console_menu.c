@@ -90,16 +90,28 @@ static int s_counts[CONSOLE_LETTERS]; /* -1: the letter's index is not here */
 static uint16_t s_focus_of[CONSOLE_LETTERS];
 static uint32_t s_id_of[CONSOLE_LETTERS]; /* the game there: its place may change (0: none) */
 static uint32_t s_follow;             /* the game in focus, gone from its letter's new list */
-static int s_li;                      /* the row in view: a letter, or READY_ROW */
-/* The '*' row (READY.BIN), before '0': the game last played, and only it,
+static int s_li;                      /* the row in view: a letter, READY_ROW or NEW_ROW */
+/* The '*' row (READY.BIN), first on the rail: the game last played, and only it,
  * where the menu starts after the way back from a game. It comes from any
  * letter, so it keeps its letter and its place there. */
-#define READY_ROW (-1)
+#define READY_ROW (-2)
 static console_ready_t s_ready[CONSOLE_READY_MAX];
 static int s_nready;
 static char s_row_letter[CONSOLE_READY_MAX];
 static int16_t s_row_pos[CONSOLE_READY_MAX];
 static uint16_t s_ready_focus;
+/* The '!' row (NEW.IDX), between the '*' and '0': the newest homebrew. Its
+ * games come from any letter too; each one's place there is looked up when
+ * it is needed (new_pos()), the rest a game a frame while the row is in view. */
+#define NEW_ROW (-1)
+_Static_assert(CONSOLE_NEW_MAX * sizeof(console_new_t) <= CART_NEW_LIST_SIZE,
+               "the newest homebrew outgrew its place in the window");
+#define s_new                                                                 \
+  ((console_new_t *)((uint8_t *)__rom_in_ram_start__ + CART_NEW_LIST_OFFSET))
+static int s_nnew;
+static uint16_t s_new_focus;
+static uint32_t s_new_id;  /* the game there (0: none) */
+static bool s_new_arrived; /* another list on the card: read when browsing */
 #if defined(_DEBUG) && (_DEBUG != 0)
 /* Debug builds: test downloads from the card's NETTEST.TXT, fetched after the
  * missing letters, one line each, "host-path card-path" (tools/dev/README.md:
@@ -209,11 +221,42 @@ static const console_roles_t k_grey_roles = {.ground = 0, .quiet = 3};
 
 static uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
-static char letter(void) { return s_li == READY_ROW ? '*' : console_rail_letter(s_li); }
-/* Game k of the row: its letter, and its place in that letter's index. */
-static char game_letter(int k) { return s_li == READY_ROW ? s_row_letter[k] : letter(); }
-static int game_pos(int k) { return s_li == READY_ROW ? s_row_pos[k] : k; }
+static char letter(void) {
+  return s_li == READY_ROW ? '*' : s_li == NEW_ROW ? '!' : console_rail_letter(s_li);
+}
 static int letter_index(char c) { return c == '0' ? 0 : c - 'A' + 1; }
+
+/* The '!' row's game k: its place in its letter's list, looked up once,
+ * with its flags; below 0 when it is not there, or the list is not here. */
+static int new_pos(int k) {
+  console_new_t *g = &s_new[k];
+  console_game_t rec;
+  if (g->pos != CONSOLE_NEW_UNKNOWN || s_counts[letter_index(g->letter)] < 0) return g->pos;
+  int pos = console_index_find(g->letter, g->id);
+  if (pos < 0) {
+    g->pos = CONSOLE_NEW_GONE;
+  } else if (console_index_record(g->letter, (unsigned)pos, &rec)) {
+    g->pos = (int16_t)pos;
+    s_flags[k] = rec.flags;
+  }
+  return g->pos;
+}
+
+/* Game k of the row: its letter, and its place in that letter's index. */
+static char game_letter(int k) {
+  return s_li == READY_ROW ? s_row_letter[k] : s_li == NEW_ROW ? s_new[k].letter : letter();
+}
+static int game_pos(int k) {
+  return s_li == READY_ROW ? s_row_pos[k] : s_li == NEW_ROW ? new_pos(k) : k;
+}
+/* The row before (-1) or after (1) row li, li itself at the rail's ends:
+ * the '*' and '!' rows only when they have games. */
+static int next_row(int li, int dir) {
+  int to = li + dir;
+  if (to == NEW_ROW && s_nnew == 0) to += dir;
+  if (to == READY_ROW && s_nready == 0) to = li;
+  return to >= READY_ROW && to < CONSOLE_LETTERS ? to : li;
+}
 
 /* The letter in view: its ids and flags in one pass, its focus as left. */
 /* The way the user last went along the row and along the rail: the
@@ -275,6 +318,9 @@ static void mark_played(uint32_t id, char c) {
 static void leave_row(void) {
   if (s_li == READY_ROW) {
     s_ready_focus = (uint16_t)s_focus;
+  } else if (s_li == NEW_ROW) {
+    s_new_focus = (uint16_t)s_focus;
+    s_new_id = s_focus < s_count ? s_ids[s_focus] : 0;
   } else {
     s_focus_of[s_li] = (uint16_t)s_focus;
     s_id_of[s_li] = s_focus < s_count ? s_ids[s_focus] : 0;
@@ -286,6 +332,15 @@ static void enter_letter(int li) {
   if (li == READY_ROW) {
     load_ready_row();
     s_focus = s_ready_focus < s_count ? s_ready_focus : 0;
+  } else if (li == NEW_ROW) {
+    s_count = s_nnew;
+    s_focus = s_new_focus < s_count ? s_new_focus : s_count ? s_count - 1 : 0;
+    for (int k = 0; k < s_count; k++) {
+      s_ids[k] = s_new[k].id;
+      s_flags[k] = CONSOLE_HAS_TITLE; /* until it is looked up */
+      s_new[k].pos = CONSOLE_NEW_UNKNOWN;
+      if (s_new_id && s_ids[k] == s_new_id) s_focus = k;
+    }
   } else {
     s_count = s_counts[li] > 0
                   ? console_index_load(letter(), s_ids, s_flags, MAX_LETTER_GAMES)
@@ -394,11 +449,11 @@ static tile_slot_t *tile_for(int k) {
     slot->pos = game_pos(k);
     slot->loaded = true;
     slot->crc = 0;
-    slot->missing = !(s_flags[k] & CONSOLE_HAS_TITLE) ||
+    slot->missing = slot->pos < 0 || !(s_flags[k] & CONSOLE_HAS_TITLE) ||
                     !console_tile_load(slot->letter, (unsigned)slot->pos, id, slot->colours,
                                        slot->ghost);
     console_game_t rec; /* not on the card: what it must arrive as */
-    if (slot->missing && (s_flags[k] & CONSOLE_HAS_TITLE) &&
+    if (slot->missing && slot->pos >= 0 && (s_flags[k] & CONSOLE_HAS_TITLE) &&
         console_index_record(slot->letter, (unsigned)slot->pos, &rec)) {
       slot->crc = rec.crc[CONSOLE_CRC_TIL];
       slot->want_at = now_ms();
@@ -443,6 +498,7 @@ void console_menu_init(bool card) {
     console_ready_save(s_ready, s_nready);
   }
   s_ready_focus = 0;
+  s_nnew = console_new_load(s_new, CONSOLE_NEW_MAX);
   enter_letter(s_counts[1] > 0 ? 1 : first >= 0 ? first : 1);
   if (s_nready > 0) {
     enter_letter(READY_ROW);
@@ -747,9 +803,9 @@ static void act(const console_action_t *a, uint32_t now) {
       break;
     case CONSOLE_UP:
     case CONSOLE_DOWN: {
-      int to = s_li + (a->button == CONSOLE_UP ? -1 : 1);
+      int to = next_row(s_li, a->button == CONSOLE_UP ? -1 : 1);
       s_dir_v = a->button == CONSOLE_UP ? -1 : 1;
-      if (to >= (s_nready > 0 ? READY_ROW : 0) && to < CONSOLE_LETTERS) {
+      if (to != s_li) {
         leave_row();
         enter_letter(to);
         s_slide = a->button == CONSOLE_UP ? -ROW_SLIDE : ROW_SLIDE;
@@ -789,6 +845,46 @@ static void act(const console_action_t *a, uint32_t now) {
 /* Straight to row `to` while browsing, at game `focus` of it (-1: where
  * that row was left), as up and down go: the row left keeps its focus, the
  * new one slides in from the side it lies on, its note plays. */
+static void forget_tiles(void);
+
+/* Browsing: the '!' row's list read again when another has arrived, and,
+ * while the row is in view, its games looked up, one a frame when no
+ * direction is held; one that is not in its letter's list leaves the row. */
+static void new_row_frame(void) {
+  if (s_new_arrived) {
+    s_new_arrived = false;
+    if (s_li == NEW_ROW) leave_row();
+    s_nnew = console_new_load(s_new, CONSOLE_NEW_MAX);
+    DPRINTF("menu: %d new homebrew games\n", s_nnew);
+    if (s_li == NEW_ROW) {
+      forget_tiles();
+      enter_letter(s_nnew ? NEW_ROW : 0);
+      plan_ahead();
+    }
+  }
+  if (s_li != NEW_ROW || console_input_holding(&s_input)) return;
+  for (int k = 0; k < s_nnew; k++) {
+    if (s_new[k].pos != CONSOLE_NEW_UNKNOWN || s_counts[letter_index(s_new[k].letter)] < 0) continue;
+    new_pos(k);
+    break;
+  }
+  if (console_sync_busy()) return; /* its list may be about to change */
+  for (int k = 0; k < s_nnew; k++) {
+    if (s_new[k].pos != CONSOLE_NEW_GONE) continue;
+    DPRINTF("menu: %08lX is not in the list of %c\n", (unsigned long)s_new[k].id, s_new[k].letter);
+    s_nnew--;
+    memmove(&s_new[k], &s_new[k + 1], (size_t)(s_nnew - k) * sizeof *s_new);
+    memmove(&s_ids[k], &s_ids[k + 1], (size_t)(s_nnew - k) * sizeof *s_ids);
+    memmove(&s_flags[k], &s_flags[k + 1], (size_t)(s_nnew - k));
+    s_count = s_nnew;
+    if (k < s_focus || (s_focus == s_count && s_focus > 0)) s_focus--;
+    forget_tiles();
+    if (s_nnew == 0) enter_letter(0);
+    plan_ahead();
+    return;
+  }
+}
+
 static void go_to(int to, int focus, uint32_t now) {
   s_follow = 0; /* the user goes on from there */
   if (to == s_li && (focus < 0 || focus == s_focus)) return;
@@ -1101,7 +1197,7 @@ static void fit(char *out, size_t size, const char *s, int width, int char_w) {
 
 static void draw_row(void) {
   int y = ROW_Y + s_slide;
-  if (s_li != READY_ROW && s_counts[s_li] < 0) { /* the letter's list is on its way */
+  if (s_li >= 0 && s_counts[s_li] < 0) { /* the letter's list is on its way */
     for (int i = 0; i < 5; i++) {
       console_draw_tile_waiting(CONSOLE_ROW_X + i * CONSOLE_TILE_PITCH, y,
                                 s_ground, s_quiet);
@@ -1167,13 +1263,16 @@ static void draw_hero(void) {
 /* Every letter, the one in view in white; a letter whose list is not on the
  * card yet is faint. */
 static void draw_rail(void) {
-  if (s_nready > 0) { /* ready to play, before '0' */
-    int x = console_rail_x(-1, W);
-    if (s_li == READY_ROW) fb_fill_rect(x - 2, RAIL_Y - 2, 11, 11, 15);
-    console_draw_text("*", x, RAIL_Y, 1, s_li == READY_ROW ? s_ground : s_quiet, -1);
+  int before = (s_nready > 0) + (s_nnew > 0), at = -before;
+  for (int li = READY_ROW; li < 0; li++) { /* last played, then new homebrew */
+    if ((li == READY_ROW ? s_nready : s_nnew) == 0) continue;
+    int x = console_rail_x(at++, before, W);
+    if (s_li == li) fb_fill_rect(x - 2, RAIL_Y - 2, 11, 11, 15);
+    console_draw_text(li == READY_ROW ? "*" : "!", x, RAIL_Y, 1, s_li == li ? s_ground : s_quiet,
+                      -1);
   }
   for (int i = 0; i < CONSOLE_LETTERS; i++) {
-    int x = console_rail_x(i, W);
+    int x = console_rail_x(i, before, W);
     char s[2] = {console_rail_letter(i), 0};
     if (i == s_li) {
       fb_fill_rect(x - 2, RAIL_Y - 2, 11, 11, 15);
@@ -1187,11 +1286,15 @@ static void draw_rail(void) {
 
 /* Where the focus is in its letter: a count, and a bar with its place. */
 static void draw_position(void) {
-  char text[24];
+  char text[40];
   if (s_no_card) {
     snprintf(text, sizeof text, "No SD card");
   } else if (s_li == READY_ROW) {
     snprintf(text, sizeof text, "%d of %d ready", s_count ? s_focus + 1 : 0, s_count);
+  } else if (s_li == NEW_ROW) {
+    char day[CONSOLE_DATE_TEXT];
+    console_date_text(s_new[s_focus].date, day);
+    snprintf(text, sizeof text, "%d of %d, added %s", s_focus + 1, s_count, day);
   } else if (s_counts[s_li] < 0) {
     snprintf(text, sizeof text, "%s",
              console_net_state() == CONSOLE_NET_UP ||
@@ -1512,12 +1615,14 @@ static const char *const k_hints[] = {
     "In a game, SELECT puts the next disk in drive A.",
     "Back from a game: reset the ST.",
     "The game you played last waits in the * row.",
+    "The newest homebrew games are in the ! row.",
     "A letter key jumps to its games; a digit to 0.",
     "F2: a random game from the whole catalogue.",
     "TAB: find a game by typing part of its name.",
     "F1: music on or off. Esc: back to Booster.",
 };
 #define HINTS ((uint32_t)(sizeof k_hints / sizeof *k_hints))
+#define HINT_NEW 11 /* the '!' row's: only when there is one */
 static int s_hint = -1;
 
 /* The line's text now: a hint, or the network's state every other turn. */
@@ -1537,6 +1642,7 @@ static const char *hint_or(const char *net, uint32_t now) {
   uint32_t turn = (now - s_hint_from) / HINT_MS;
   if (net && turn % 2u == 0) return net;
   int k = (int)((s_hint_base + (int)(net ? turn / 2u : turn)) % HINTS);
+  if (k == HINT_NEW && s_nnew == 0) k++;
   if (k != s_hint) {
     s_hint = k;
     DPRINTF("menu: hint %d\n", k + 1);
@@ -1687,17 +1793,17 @@ static void plan_ahead(void) {
   char at[AHEAD_MAX];
   int16_t pos[AHEAD_MAX];
   int n = 0, games = 0;
-  bool focus = s_focus < s_count;
+  bool focus = s_focus < s_count && game_pos(s_focus) >= 0;
   if (focus) {
     at[n] = game_letter(s_focus);
     pos[n++] = (int16_t)game_pos(s_focus);
   }
   int lis[PREFETCH_MAX];
-  int nl = console_ahead_letters(s_li, s_counts, CONSOLE_LETTERS, s_prefetch, s_dir_v, lis);
+  int nl = console_ahead_letters(s_li < 0 ? -1 : s_li, s_counts, CONSOLE_LETTERS, s_prefetch, s_dir_v, lis);
   char names[2 * PREFETCH_MAX + 1]; /* "B C D" */
   for (int d = 0; d < s_prefetch; d++) {
     int k = s_focus + s_dir_h * (1 + d);
-    if (k >= 0 && k < s_count) {
+    if (k >= 0 && k < s_count && game_pos(k) >= 0) {
       at[n] = game_letter(k);
       pos[n++] = (int16_t)game_pos(k);
       games++;
@@ -1972,7 +2078,7 @@ static void background_wants(console_want_t *w, int *n, uint32_t now) {
     bool resumed = console_sync_walk_letter(&from, &at) && from < CONSOLE_LETTERS &&
                    at >= 0 && at < (s_counts[from] > 0 ? s_counts[from] : 0);
     if (!resumed) {
-      from = s_li == READY_ROW ? 0 : s_li;
+      from = s_li < 0 ? 0 : s_li;
       at = 0;
     }
     s_bg.first_li = s_bg.li = from;
@@ -2064,7 +2170,7 @@ static int wants(console_want_t *w, uint32_t now) {
     int k = s_focus + (d & 1 ? -(d + 1) / 2 : d / 2);
     for (int i = 0; i < TILE_CACHE; i++) {
       tile_slot_t *t = &s_tiles[i];
-      if (!t->loaded || !t->missing || t->k != k) continue;
+      if (!t->loaded || !t->missing || t->k != k || t->pos < 0) continue;
       int count = s_counts[letter_index(t->letter)];
       int page = t->pos / (int)CONSOLE_TILES_A_PAGE, first = page * (int)CONSOLE_TILES_A_PAGE;
       int entries = count - first < (int)CONSOLE_TILES_A_PAGE ? count - first
@@ -2106,6 +2212,7 @@ static void follow(uint32_t id) {
 /* A file that arrived: the tile or the picture it belongs to, again. */
 static void arrived(const console_arrival_t *a, uint32_t now) {
   if (a->letter < 0) console_sound_arrived(a->path);
+  if (a->letter < 0 && strcmp(a->path, "NEW.IDX") == 0) s_new_arrived = true;
   if (a->letter >= 0) {
     int li = a->letter;
     s_counts[li] = console_index_count(console_rail_letter(li));
@@ -2120,6 +2227,12 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
       if (id && (s_focus >= s_count || s_ids[s_focus] != id)) follow(id);
     } else if (s_follow && console_index_find(c, s_follow) >= 0) {
       follow(s_follow);
+    } else if (s_li == NEW_ROW) {
+      forget_tiles();
+      for (int k = 0; k < s_nnew; k++) { /* looked up again in the new list */
+        if (s_new[k].letter == c) s_new[k].pos = CONSOLE_NEW_UNKNOWN;
+      }
+      if (!s_has_shown) s_hero_for = NO_GAME;
     } else if (s_li == READY_ROW) {
       /* its games from that letter may have moved in it */
       for (int i = 0; i < s_nready; i++) {
@@ -2208,7 +2321,7 @@ volatile console_frame_times_t consoleFrameTimes;
 static void __attribute__((noinline)) hand_wants(uint32_t now) {
   uint32_t t0 = time_us_32();
   console_want_t w[CONSOLE_WANTS_MAX];
-  console_sync_focus(s_li == READY_ROW ? 0 : s_li);
+  console_sync_focus(s_li < 0 ? 0 : s_li);
   fill_ahead();
   uint32_t t1 = time_us_32();
   keep_titles();
@@ -2294,6 +2407,7 @@ void console_menu_frame(void) {
     publish();
     return;
   }
+  new_row_frame();
   s_scroll = console_ease(s_scroll, console_row_scroll(s_focus));
   s_slide = console_ease(s_slide, 0);
   /* The hero follows a focus that has stayed, and never while a direction

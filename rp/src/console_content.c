@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "crc32.h"
 #include "debug.h"
 #include "ff.h"
 
@@ -24,6 +25,8 @@
 #define PIC_VERSION 2u  /* the ground and quiet colours at bytes 11 and 12 */
 #define PATH_MAX_LEN CONSOLE_PATH_MAX
 #define TUNE_HEADER 80u
+#define NEW_HEADER 32u
+#define NEW_ENTRY 12u
 #define TUNES_MAX 99u
 
 static char s_folder[64] = "/console";
@@ -286,6 +289,56 @@ bool console_picture_load(uint32_t id, const char *kind, unsigned first_row,
   }
   f_close(&f);
   return ok;
+}
+
+_Static_assert(sizeof(console_new_t) == NEW_ENTRY, "a NEW.IDX entry is read as it is");
+
+/* NEW.IDX open, whole and the card's catalogue's, at its first entry: how
+ * many it has, -1 (and closed) when it is not. */
+static int new_open(FIL *f) {
+  char path[PATH_MAX_LEN];
+  uint8_t d[8 * NEW_ENTRY];
+  uint32_t serial, crc = 0;
+  UINT got = 0;
+  if (!console_catalog_serial(&serial)) return -1;
+  console_content_file_path("NEW.IDX", path);
+  if (f_open(f, path, FA_READ) != FR_OK) return -1;
+  if (f_read(f, d, NEW_HEADER, &got) == FR_OK && got == NEW_HEADER &&
+      memcmp(d, "MDCN", 4) == 0 && le16(d + 4) == 1 && le16(d + 6) <= CONSOLE_NEW_MAX &&
+      le16(d + 8) == NEW_ENTRY && le32(d + 12) == serial) {
+    int n = le16(d + 6);
+    unsigned len = 0;
+    uint32_t want = le32(d + 16);
+    while (f_read(f, d, sizeof d, &got) == FR_OK && got) {
+      crc = crc32_update(crc, d, got);
+      len += got;
+    }
+    if (crc == want && len == (unsigned)n * NEW_ENTRY && f_lseek(f, NEW_HEADER) == FR_OK) return n;
+  }
+  f_close(f);
+  return -1;
+}
+
+bool console_new_valid(void) {
+  FIL f;
+  if (new_open(&f) < 0) return false;
+  f_close(&f);
+  return true;
+}
+
+int console_new_load(console_new_t *out, int max) {
+  FIL f;
+  UINT got = 0;
+  int count = new_open(&f), n = 0;
+  if (count < 0) return 0;
+  while (n < max && count-- > 0 && f_read(&f, &out[n], NEW_ENTRY, &got) == FR_OK &&
+         got == NEW_ENTRY) {
+    out[n].pos = CONSOLE_NEW_UNKNOWN;
+    char c = out[n].letter;
+    if (c == '0' || (c >= 'A' && c <= 'Z')) n++;
+  }
+  f_close(&f);
+  return n;
 }
 
 int console_ready_load(console_ready_t *out, int max) {

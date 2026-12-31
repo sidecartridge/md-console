@@ -206,6 +206,44 @@ int main(void) {
   CHECK_EQ(back[2].letter, 'T');
   CHECK_EQ(console_ready_load(back, 2), 2); /* no more than asked */
 
+  /* The newest homebrew: read when whole and the catalogue's, an entry of an
+   * unknown letter left out; any byte wrong, or another serial, and it is
+   * as if there were none. */
+  console_new_t fresh[CONSOLE_NEW_MAX];
+  CHECK(console_new_valid());
+  CHECK_EQ(console_new_load(fresh, CONSOLE_NEW_MAX), 2);
+  CHECK_EQ(fresh[0].id, 0xC19C3616u);
+  CHECK_EQ(fresh[0].date, 1798675200u);
+  CHECK_EQ(fresh[0].letter, 'B');
+  CHECK_EQ(fresh[0].pos, CONSOLE_NEW_UNKNOWN);
+  CHECK_EQ(fresh[1].letter, '0');
+  CHECK_EQ(console_new_load(fresh, 1), 1); /* no more than asked */
+  char new_path[CONSOLE_PATH_MAX];
+  uint8_t whole[32 + 3 * 12];
+  FIL nf;
+  UINT io = 0;
+  console_content_file_path("NEW.IDX", new_path);
+  CHECK_EQ(f_open(&nf, new_path, FA_READ), FR_OK);
+  CHECK_EQ(f_read(&nf, whole, sizeof whole, &io), FR_OK);
+  f_close(&nf);
+  CHECK_EQ(io, sizeof whole);
+  static const int k_at[] = {0, 4, 6, 8, 12, 16, 32, 67}; /* every field, first and last entry byte */
+  for (unsigned i = 0; i < sizeof k_at / sizeof *k_at; i++) {
+    whole[k_at[i]] ^= 1;
+    f_open(&nf, new_path, FA_WRITE | FA_CREATE_ALWAYS);
+    f_write(&nf, whole, sizeof whole, &io);
+    f_close(&nf);
+    whole[k_at[i]] ^= 1;
+    CHECK(!console_new_valid());
+    CHECK_EQ(console_new_load(fresh, CONSOLE_NEW_MAX), 0);
+  }
+  f_open(&nf, new_path, FA_WRITE | FA_CREATE_ALWAYS);
+  f_write(&nf, whole, sizeof whole - 12, &io); /* cut short */
+  f_close(&nf);
+  CHECK(!console_new_valid());
+  f_unlink(new_path);
+  CHECK_EQ(console_new_load(fresh, CONSOLE_NEW_MAX), 0); /* none */
+
   /* The tunes' list. */
   CHECK_EQ(console_tunes_count(), 2);
   console_tune_entry_t t;

@@ -56,7 +56,7 @@ under the games shows a hint about the controls.
 
 | Control | Description |
 |---------|-------------|
-| **Up / Down** | Change the letter. `0` holds the numbers and symbols; `*` holds the game you played last. |
+| **Up / Down** | Change the letter. `0` holds the numbers and symbols, `!` the newest homebrew, and `*` the game you played last. |
 | **Left / Right** | Move through the letter's games. |
 | **A letter or a digit** | Jump to that letter. |
 | **Fire / Space** | Open the game's page. |

@@ -5,6 +5,7 @@
  */
 #include "console_layout.h"
 
+#include <stdio.h>
 #define TILE_W 64
 
 int console_row_scroll(int focus) {
@@ -45,9 +46,27 @@ void console_bar_marker(int focus, int count, int bar_w, int *x, int *w) {
 
 char console_rail_letter(int i) { return i == 0 ? '0' : (char)('A' + i - 1); }
 
-int console_rail_x(int i, int screen_w) {
+int console_rail_x(int i, int before, int screen_w) {
   int left = (screen_w - CONSOLE_LETTERS * CONSOLE_RAIL_PITCH) / 2 + 2;
-  return left + i * CONSOLE_RAIL_PITCH;
+  return left + (i + (before > 1 ? before - 1 : 0)) * CONSOLE_RAIL_PITCH;
+}
+
+void console_date_text(uint32_t seconds, char out[CONSOLE_DATE_TEXT]) {
+  static const char k_months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+  static const uint8_t k_days[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+  unsigned day = seconds / 86400u, year = 1970, month = 0;
+  for (;; year++) { /* 32 bits of seconds end in 2106: 2100 is no leap year */
+    unsigned n = year % 4 == 0 && year != 2100 ? 366 : 365;
+    if (day < n) break;
+    day -= n;
+  }
+  for (;; month++) {
+    unsigned n = k_days[month] + (month == 1 && year % 4 == 0 && year != 2100);
+    if (day < n) break;
+    day -= n;
+  }
+  snprintf(out, CONSOLE_DATE_TEXT, "%u %.3s %u", (day + 1) % 100, k_months + 3 * month,
+           year % 10000);
 }
 
 /* One channel of an ST word: its 3-bit value, shifted. */

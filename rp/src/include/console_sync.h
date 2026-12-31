@@ -32,7 +32,8 @@ typedef struct {
 #define CONSOLE_WANTS_MAX 16
 
 /* What arrived in a pass: a letter whose index was replaced (letter >= 0,
- * 0 '0', 1..26 'A'..'Z'), or a wanted file (letter -1, its path). */
+ * 0 '0', 1..26 'A'..'Z'), or a wanted file or the newest homebrew's list,
+ * "NEW.IDX" (letter -1, its path). */
 typedef struct {
   int letter;
   char path[CONSOLE_WANT_PATH];
