@@ -15,6 +15,7 @@
 #include "cart_shared.h"
 #include "console_cache.h"
 #include "console_content.h"
+#include "console_count.h"
 #include "console_net.h"
 #include "console_sound.h"
 #include "constants.h"
@@ -400,6 +401,7 @@ static void removal_step(uint32_t now) {
     if (f_stat(path, &fi) == FR_OK && f_unlink(path) == FR_OK) {
       s_free += fi.fsize;
       removed++;
+      console_count_gone(top, strrchr(path, '/') + 1);
     }
   }
   memset(s_present, 0, sizeof s_present); /* some of them are gone */
@@ -985,6 +987,12 @@ bool console_sync_new_pending(void) {
   return s_updating ||
          (s_state == SYNC_DONE && (!s_new_checked || s_new_tries > 0 || s_get == GET_NEW));
 }
+
+bool console_sync_lists_changing(void) {
+  return s_state == SYNC_LETTERS || s_state == SYNC_TUNES;
+}
+
+bool console_sync_outdated(void) { return s_state == SYNC_OUTDATED; }
 
 bool console_sync_busy(void) {
   return s_state != SYNC_DONE && s_state != SYNC_WAIT && s_state != SYNC_OUTDATED;

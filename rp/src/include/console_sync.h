@@ -93,6 +93,11 @@ const char *console_sync_status(void);
 /* True while the catalogue is being brought up to date. */
 bool console_sync_busy(void);
 
+/* The lists are being replaced (busy also covers asking for the catalogue). */
+bool console_sync_lists_changing(void);
+/* The host publishes a layout this firmware does not read. */
+bool console_sync_outdated(void);
+
 /* True once every list on the card is the host's catalogue's. */
 bool console_sync_current(void);
 

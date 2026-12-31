@@ -1,4 +1,4 @@
-// units: rp/src/console_sync.c rp/src/console_cache.c rp/src/console_content.c rp/src/crc32.c
+// units: rp/src/console_sync.c rp/src/console_cache.c rp/src/console_content.c rp/src/console_count.c rp/src/crc32.c
 /* The cache on the card (console_sync.c, unchanged) against a host that
  * publishes, corrects and moves games, and a card that runs short of space.
  * The card is a folder of the computer (FatFs's calls stand in below), the

@@ -2,8 +2,8 @@
 /* How much of the catalogue is on the card (console_count.c) against a card of
  * the computer's files, counted here another way: file by file from the
  * games. An empty card, one half filled, files arriving at any moment of the
- * count, shared menus and sets, a whole card, one the walk has marked whole,
- * and a memory too small. */
+ * count, shared menus and sets, a whole card, files deleted under it, and a
+ * memory too small; every file and folder it opens is closed. */
 #define DIR HOST_DIR /* the computer's; FatFs has a DIR of its own */
 #include <dirent.h>
 #undef DIR
@@ -15,18 +15,19 @@
 
 #include "console_content.h"
 #include "console_count.h"
-#include "console_sync.h"
 #include "ff.h"
 #include "test.h"
 
 #define CARD "build/count_card"
 
+static int s_open; /* files and folders open now */
 static void host_path(const char *path, char *out) { snprintf(out, 300, "%s%s", CARD, path); }
 
 FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
   char p[300];
   host_path(path, p);
   fp->host = fopen(p, mode & FA_WRITE ? "wb" : "rb");
+  s_open += fp->host != NULL;
   return fp->host ? FR_OK : FR_NO_FILE;
 }
 FRESULT f_read(FIL *fp, void *buff, UINT btr, UINT *br) {
@@ -41,6 +42,7 @@ FRESULT f_lseek(FIL *fp, FSIZE_t ofs) {
   return fseek(fp->host, (long)ofs, SEEK_SET) == 0 ? FR_OK : FR_DISK_ERR;
 }
 FRESULT f_close(FIL *fp) {
+  s_open--;
   fclose(fp->host);
   return FR_OK;
 }
@@ -56,6 +58,7 @@ FRESULT f_opendir(DIR *dp, const char *path) {
   char p[300];
   host_path(path, p);
   dp->host = opendir(p);
+  s_open += dp->host != NULL;
   return dp->host ? FR_OK : FR_NO_PATH;
 }
 FRESULT f_readdir(DIR *dp, FILINFO *fno) {
@@ -66,12 +69,10 @@ FRESULT f_readdir(DIR *dp, FILINFO *fno) {
   return FR_OK;
 }
 FRESULT f_closedir(DIR *dp) {
+  s_open--;
   closedir(dp->host);
   return FR_OK;
 }
-
-static bool walked;
-bool console_sync_walked(void) { return walked; }
 
 /* ---- The catalogue: 100 games in A, 3 in B, 1 in 0 ---- */
 
@@ -194,6 +195,7 @@ static int count_up(void) {
   int steps = 0;
   while (!console_count() && !console_count_too_big() && steps < 5000) {
     console_count_step(now_ms += 20);
+    CHECK_EQ(s_open, 0);
     steps++;
   }
   return steps;
@@ -208,6 +210,16 @@ static void check_figures(int line) {
     fprintf(stderr, "line %d: %u of %u games, %u of %u bytes, expected %u of %u, %u of %u\n", line,
             got ? got->games_here : 0, got ? got->games : 0, got ? got->bytes_here : 0,
             got ? got->bytes : 0, want.games_here, want.games, want.bytes_here, want.bytes);
+    CHECK(false);
+  }
+}
+
+static void check_bytes(int line) {
+  console_count_t want;
+  reference(&want);
+  if (console_count()->bytes_here != want.bytes_here) {
+    fprintf(stderr, "line %d: %u bytes, expected %u\n", line, console_count()->bytes_here,
+            want.bytes_here);
     CHECK(false);
   }
 }
@@ -268,6 +280,10 @@ int main(void) {
   /* A game's place, by its id. */
   CHECK(console_count_find(games[50].id, &letter, &pos));
   CHECK(letter == games[50].letter && pos == games[50].k);
+  CHECK(console_count_find(games[0].id, &letter, &pos));
+  CHECK(letter == '0' && pos == 0);
+  CHECK(console_count_find(games[1].id, &letter, &pos));
+  CHECK(letter == 'A' && pos == 0);
   CHECK(console_count_find(games[103].id, &letter, &pos));
   CHECK(letter == 'B' && pos == 2);
   CHECK(!console_count_find(0x12345678, &letter, &pos));
@@ -314,15 +330,56 @@ int main(void) {
   check_figures(__LINE__);
   CHECK(console_count()->games_here < GAMES);
   arrive(path, true);
-  walked = true;
   console_count_again();
-  CHECK(count_up() < 60);
+  count_up();
   check_figures(__LINE__);
 
+  /* Files the cache deletes for room, at any moment of a count and after it. */
+  for (int round = 0; round < 2; round++) {
+    if (round) console_count_again();
+    for (int n = round * 40; n < round * 40 + 40; n++) {
+      if (n % 6 == 5 || !nth(n, path) || !here(path)) continue;
+      snprintf(gone, sizeof gone, "%s/console/%s", CARD, path);
+      CHECK(unlink(gone) == 0);
+      char top[5] = {path[0], path[1], path[2], path[3]};
+      console_count_gone(top, path + 8);
+      console_count_gone(top, path + 8); /* told twice: once */
+      if (!round) check_bytes(__LINE__);
+      for (int i = 0; round && i < 20; i++) console_count_step(now_ms += 20);
+    }
+    for (int i = 0; i < 2300; i++) console_count_step(now_ms += 20);
+    check_figures(__LINE__);
+  }
+
+  /* Files deleted, then back, a few steps apart, so some come behind a lap that
+   * is running: the bytes end right, and arrivals never take them back. */
+  for (int n = 80; n < GAMES * 6; n++) {
+    if (n % 6 == 5 || !nth(n, path) || !here(path)) continue;
+    snprintf(gone, sizeof gone, "%s/console/%s", CARD, path);
+    CHECK(unlink(gone) == 0);
+    char top[5] = {path[0], path[1], path[2], path[3]};
+    console_count_gone(top, path + 8);
+    for (int i = 0; i < 7; i++) console_count_step(now_ms += 20);
+  }
+  for (int i = 0; i < 2300; i++) console_count_step(now_ms += 20);
+  check_figures(__LINE__);
+  uint32_t was = console_count()->bytes_here;
+  for (int n = 0; n < GAMES * 6; n++) {
+    if (!nth(n, path) || here(path)) continue;
+    arrive(path, true);
+    for (int i = 0; i < 7; i++) {
+      console_count_step(now_ms += 20);
+      CHECK(console_count()->bytes_here >= was);
+      was = console_count()->bytes_here;
+    }
+  }
+  for (int i = 0; i < 2300; i++) console_count_step(now_ms += 20);
+  check_figures(__LINE__);
+  CHECK_EQ(console_count()->games_here, GAMES);
+
   /* A memory too small says so, writes nowhere else and gives no figures. */
-  walked = false;
   mem[7999] = 0xA5A5A5A5u;
-  for (uint32_t words = 1090; words < 1250; words += 40) {
+  for (uint32_t words = 1090; words < 1250; words += 7) {
     mem[words] = 0xA5A5A5A5u;
     console_count_open(mem, words * 4);
     count_up();
@@ -330,6 +387,11 @@ int main(void) {
     CHECK(!console_count());
     CHECK_EQ(mem[words], 0xA5A5A5A5u);
   }
+  /* The smallest that is enough gives the right figures. */
+  uint32_t enough = 1090;
+  do console_count_open(mem, ++enough * 4), count_up();
+  while (console_count_too_big() && enough < 2000);
+  check_figures(__LINE__);
   console_count_close();
   console_count_step(now_ms);
   console_count_arrived("GAME/12/12345678.PIC");

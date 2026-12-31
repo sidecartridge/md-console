@@ -5,8 +5,8 @@
  *              tunes. Counted from the letters' lists and the folders' own
  *              listings (a file under its final name is whole and current),
  *              a small step a call, in memory lent while the screen is open;
- *              files that arrive meanwhile are added. The disks are left
- *              out: they are fetched only when a game is opened.
+ *              files that come and go meanwhile are followed. The disks are
+ *              left out: they are fetched only when a game is opened.
  */
 #ifndef CONSOLE_COUNT_H
 #define CONSOLE_COUNT_H
@@ -45,6 +45,9 @@ const console_count_t *console_count_tunes(void);
 
 /* A file that arrived ("GAME/99/99DF74D3.PIC"). */
 void console_count_arrived(const char *path);
+
+/* One the cache deleted for room ("GAME", "99DF74D3.PIC"). */
+void console_count_gone(const char *top, const char *name);
 
 /* The letter and the place in its list of a game, once the lists are read. */
 bool console_count_find(uint32_t id, char *letter, int *pos);

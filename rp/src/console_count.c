@@ -8,7 +8,6 @@
 #include <string.h>
 
 #include "console_content.h"
-#include "console_sync.h"
 #include "ff.h"
 
 #define HEADER 16u
@@ -53,8 +52,8 @@ static int s_n;           /* the state's next folder, or letter */
 static int s_k;           /* its next record */
 static int s_page;        /* the last tile page added, of the letter's */
 static uint32_t s_whole, s_here; /* a lap's games and bytes so far */
-static bool s_all;        /* the walk found everything here: no folder listed */
-static bool s_changed;    /* a file arrived since the lap began */
+static bool s_changed;    /* a file came or went since the lap began */
+static bool s_gone;       /* one went: the bytes may go down */
 static bool s_figures;
 static uint32_t s_lap_at;
 static console_count_t s_count, s_tunes;
@@ -111,6 +110,31 @@ static bool item_name(const char *name, uint32_t *id) {
   }
   *id = v;
   return name[8] == '.';
+}
+
+/* A file of `top` deleted, by its name: its size when it was counted. */
+static uint32_t item_gone(const char *top, const char *name) {
+  uint32_t id, bytes = 0;
+  if (!item_name(name, &id)) return 0;
+  const char *ext = name + 9;
+  if (top[0] == 'G') {
+    uint32_t bit = strcmp(ext, "PIC") == 0   ? PIC_HERE
+                   : strcmp(ext, "PLY") == 0 ? PLY_HERE
+                   : strcmp(ext, "TXT") == 0 ? TXT_HERE
+                                             : 0;
+    for (uint32_t i = 0; i < s_games; i++) {
+      if ((s_table[i] & ID_MASK) != ID_OF(id) || !(s_table[i] & bit)) continue;
+      s_table[i] &= ~bit;
+      bytes = bit == TXT_HERE ? TXT_BYTES : PIC_BYTES;
+    }
+    return bytes;
+  }
+  bool set = top[0] == 'D';
+  if (strcmp(ext, set ? "SET" : "MNU") != 0) return 0;
+  uint32_t *e = shared_find(id, set ? IS_SET : 0);
+  if (!e || !(*e & SHARED_HERE)) return 0;
+  *e &= ~SHARED_HERE;
+  return !(*e & LISTED) ? 0 : set ? SET_BYTES : PIC_BYTES;
 }
 
 /* A file of `top` ("GAME", "MENU", "DISK") here, by its name: its size when it
@@ -175,7 +199,6 @@ static bool shared_needed(uint32_t id, uint32_t kind, bool first) {
     return false;
   }
   uint32_t size = kind == IS_SET ? SET_BYTES : PIC_BYTES;
-  if (s_all) *e |= SHARED_HERE;
   if (first && !(*e & LISTED)) {
     *e |= LISTED;
     s_count.bytes += size;
@@ -195,7 +218,7 @@ static void one_record(const uint8_t *r, int k, int count, bool first) {
       s_state = COUNT_TOO_BIG;
       return;
     }
-    s_table[s_games++] = ID_OF(le32(r)) | (s_all ? need : 0);
+    s_table[s_games++] = ID_OF(le32(r));
   }
   if (g >= s_games) return; /* a list longer than it was */
   uint32_t here = s_table[g] & need;
@@ -210,7 +233,6 @@ static void one_record(const uint8_t *r, int k, int count, bool first) {
   if (le32(r + 124)) whole &= shared_needed(le32(r + 100), IS_SET, first);
   int page = k / (int)CONSOLE_TILES_A_PAGE;
   if (le32(r + 112) && page < PAGES_A_LETTER) {
-    if (s_all) s_pages[s_n][page / 8] |= (uint8_t)(1u << (page % 8));
     bool page_is_here = s_pages[s_n][page / 8] >> (page % 8) & 1u;
     whole &= page_is_here;
     if (page != s_page) { /* once, with the first of its games that has a tile */
@@ -278,7 +300,8 @@ static void end_lap(uint32_t now) {
   s_count.games = s_games;
   s_count.games_here = s_whole;
   /* one that arrived behind the lap is in the last figures already */
-  if (!s_figures || s_here > s_count.bytes_here) s_count.bytes_here = s_here;
+  if (!s_figures || s_gone || s_here > s_count.bytes_here) s_count.bytes_here = s_here;
+  if (!s_changed) s_gone = false; /* else another lap follows */
   s_figures = true;
   s_lap_at = now;
   s_state = COUNT_READY;
@@ -316,12 +339,11 @@ void console_count_again(void) {
   memset(s_pages, 0, CONSOLE_LETTERS_MAX * sizeof *s_pages);
   memset(&s_count, 0, sizeof s_count);
   s_games = s_shared = 0;
-  s_figures = false;
+  s_figures = s_gone = false;
   s_tunes_known = false;
   s_tune = 0;
   start_lap();
-  s_all = console_sync_walked();
-  s_state = s_all ? COUNT_LISTS : COUNT_TILES;
+  s_state = COUNT_TILES;
 }
 
 void console_count_open(void *mem, uint32_t size) {
@@ -360,10 +382,6 @@ void console_count_step(uint32_t now) {
       break;
     case COUNT_LISTS:
       if (!lists_step(true) || s_state == COUNT_TOO_BIG) break;
-      if (s_all) {
-        end_lap(now);
-        break;
-      }
       s_n = 0;
       s_state = COUNT_GAMES;
       break;
@@ -396,7 +414,7 @@ int console_count_percent(void) {
   switch (s_state) {
     case COUNT_TILES: return s_n * 3 / CONSOLE_LETTERS_MAX;
     case COUNT_SHARED: return 3 + s_n * 55 / 512;
-    case COUNT_LISTS: return s_all ? s_n * 100 / CONSOLE_LETTERS_MAX : 58 + s_n * 7 / CONSOLE_LETTERS_MAX;
+    case COUNT_LISTS: return 58 + s_n * 7 / CONSOLE_LETTERS_MAX;
     case COUNT_GAMES: return 65 + s_n * 28 / 256;
     case COUNT_LAP: return 93 + s_n * 7 / CONSOLE_LETTERS_MAX;
     default: return 0;
@@ -418,6 +436,13 @@ void console_count_arrived(const char *path) {
     s_count.bytes_here += item_here(path, path + 8);
   }
   s_changed = true;
+}
+
+void console_count_gone(const char *top, const char *name) {
+  if (s_state == COUNT_OFF || s_state == COUNT_TOO_BIG) return;
+  uint32_t bytes = item_gone(top, name);
+  if (s_figures) s_count.bytes_here -= bytes < s_count.bytes_here ? bytes : s_count.bytes_here;
+  s_changed = s_gone = true;
 }
 
 bool console_count_find(uint32_t id, char *letter, int *pos) {

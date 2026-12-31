@@ -1,0 +1,11 @@
+# The information screen (F3) on an empty card without the network: it does not
+# say that everything is there. Run it with --md-option wifi=off on an empty card.
+expect hello menu: new ST session
+sleep 1
+key f3
+expect open menu: information
+expect figures info: 0 of 0 games, .* left 27 game lists, and what they add
+sleep 1
+shot figures
+key esc
+expect closed menu: information closed

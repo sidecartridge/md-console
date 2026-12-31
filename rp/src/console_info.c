@@ -77,6 +77,13 @@ static void right(const char *s, int y, uint8_t colour) {
   console_draw_small(s, W - LEFT - (int)strlen(s) * CONSOLE_SMALL_W, y, colour);
 }
 
+/* `s` in at most `max` characters, a longer one ending in a dot. */
+static const char *clip(const char *s, unsigned max, char out[32]) {
+  snprintf(out, max + 1, "%s", s);
+  if (strlen(s) > max) out[max - 1] = '.';
+  return out;
+}
+
 /* "1,240" */
 static const char *number(uint32_t n, char out[16]) {
   if (n >= 1000000u) {
@@ -117,7 +124,8 @@ static void __attribute__((noinline)) name_file(const char *path) {
     console_game_t rec;
     if (console_count_find((uint32_t)id, &letter, &pos) &&
         console_index_record(letter, (unsigned)pos, &rec) && rec.id == (uint32_t)id) {
-      snprintf(s_now, sizeof s_now, "%.23s, %s", rec.title, what);
+      char title[32];
+      snprintf(s_now, sizeof s_now, "%s, %s", clip(rec.title, 23, title), what);
     } else {
       snprintf(s_now, sizeof s_now, "a game's %s", what);
     }
@@ -136,12 +144,13 @@ static void __attribute__((noinline)) name_file(const char *path) {
 
 /* What is arriving, or why nothing is. */
 static const char *now_text(const console_info_menu_t *menu, uint32_t now) {
+  console_want_t tune;
   const char *why = console_sync_status(); /* no card, a full one, old firmware */
   if (why) return why;
   why = console_net_status();
   if (why) return why;
   if (!console_net_host()[0]) return "no server set: nothing to download";
-  if (console_sync_busy()) return "the game lists";
+  if (console_sync_lists_changing()) return "the game lists";
   const char *path = console_sync_fetching();
   if (!path[0]) path = console_sync_fetching_on(1);
   if (path[0]) {
@@ -150,17 +159,22 @@ static const char *now_text(const console_info_menu_t *menu, uint32_t now) {
     return s_now;
   }
   if (s_now[0] && now - s_now_at < NOW_HOLD_MS) return s_now;
+  if (console_sync_busy()) return "asking the server for its catalogue";
   if (!console_sync_current()) return "waiting to ask the server again";
   if (!menu->walk_done) {
     return console_sync_room_to_fill() ? "looking for what is missing"
                                        : "paused: the card is short of space";
   }
-  if (menu->walk_missed) return "some files failed: restart to try again";
+  if (menu->walk_missed) return "some files failed: restart to retry";
   const console_count_t *t = console_count_tunes();
   if (console_count_tunes_ready() && t->tunes_here < t->tunes) {
-    return console_sound_music_on() ? "waiting for the next tune"
-                                    : "the tunes wait for the music (F1)";
+    if (!console_sound_music_on()) return "the tunes wait for the music (F1)";
+    return console_sound_wanted(&tune) && console_sync_failed(tune.path, now)
+               ? "a tune failed: trying it again"
+               : "waiting for the next tune";
   }
+  const console_count_t *c = console_count(); /* files deleted since the walk */
+  if (c && c->bytes_here < c->bytes) return "the rest comes as you browse";
   return "nothing: it is all here";
 }
 
@@ -180,15 +194,19 @@ static void draw_downloads(const console_info_menu_t *menu, uint32_t now, uint8_
   label("Game lists", LEFT, 38);
   snprintf(text, sizeof text, "%d of %d", lists, CONSOLE_LETTERS_MAX);
   value(text, VALUE_X, 38, W - LEFT);
-  right(to_come == 0 && !console_sync_busy() ? "done"
-        : console_sync_busy()                ? "updating"
-                                             : "not checked",
+  int missing = CONSOLE_LETTERS_MAX - menu->lists;
+  bool changing = console_sync_lists_changing();
+  right(changing                  ? "updating"
+        : console_sync_busy()     ? "checking"
+        : to_come == 0            ? "done"
+        : console_sync_outdated() ? "firmware too old"
+                                  : "not checked",
         38, s_quiet);
 
   const console_count_t *c = console_count(), *t = console_count_tunes();
   bool tunes = console_count_tunes_ready();
   label("Games", LEFT, 48);
-  if (console_sync_busy()) {
+  if (changing || menu->lists == 0) {
     snprintf(text, sizeof text, "counted after the lists");
   } else if (console_count_too_big()) {
     snprintf(text, sizeof text, "%s in the catalogue", number(menu->games, a));
@@ -196,8 +214,11 @@ static void draw_downloads(const console_info_menu_t *menu, uint32_t now, uint8_
     snprintf(text, sizeof text, "%s, counting: %d%%", number(menu->games, a),
              console_count_percent());
   } else {
-    snprintf(text, sizeof text, "%s of %s", number(c->games_here, a), number(c->games, b));
+    snprintf(text, sizeof text, "%s of %s%s", number(c->games_here, a), number(c->games, b),
+             missing ? " so far" : "");
     of_mb(c->bytes_here, c->bytes, 48, 15);
+  }
+  if (c && !changing && !missing) { /* with a list missing the total is not known */
     int w = W - 2 * LEFT;
     fb_fill_rect(LEFT, 59, w, 5, bar);
     int full = c->bytes ? (int)((uint64_t)c->bytes_here * (unsigned)w / c->bytes) : w;
@@ -206,7 +227,10 @@ static void draw_downloads(const console_info_menu_t *menu, uint32_t now, uint8_
   value(text, VALUE_X, 48, W - LEFT);
 
   label("Tunes", LEFT, 68);
-  if (tunes) {
+  bool no_tunes = tunes && t->tunes == 0;
+  if (no_tunes) {
+    value(console_sync_current() ? "none" : "counted after the lists", VALUE_X, 68, W - LEFT);
+  } else if (tunes) {
     snprintf(text, sizeof text, "%lu of %lu", (unsigned long)t->tunes_here,
              (unsigned long)t->tunes);
     value(text, VALUE_X, 68, W - LEFT);
@@ -217,10 +241,16 @@ static void draw_downloads(const console_info_menu_t *menu, uint32_t now, uint8_
   value(now_text(menu, now), VALUE_X, 78, W - LEFT);
 
   label("Left", LEFT, 88);
-  if (c && tunes && !console_sync_busy()) {
+  if (c && tunes && !changing) {
     uint32_t bytes = c->bytes - c->bytes_here + (t->tune_bytes - t->tune_bytes_here);
     uint32_t games = c->games - c->games_here, n_tunes = t->tunes - t->tunes_here;
-    if (!bytes && !games) {
+    if (missing) {
+      snprintf(text, sizeof text, "%d game list%s, and what they add", missing,
+               missing == 1 ? "" : "s");
+    } else if (no_tunes && !console_sync_current()) {
+      snprintf(text, sizeof text, "%lu MB, and the tunes",
+               (unsigned long)((bytes + (1u << 20) - 1) >> 20));
+    } else if (!bytes && !games) {
       snprintf(text, sizeof text, "nothing");
     } else {
       int n = snprintf(text, sizeof text, "%lu MB",
@@ -257,22 +287,23 @@ static const char *machine_name(void) {
 
 static const char *country_name(void) {
   static const char *const k_names[] = {"US",      "German",  "French",       "UK",
-                                        "Spanish", "Italian", "Swedish",      "Swiss French",
-                                        "Swiss German"};
+                                        "Spanish", "Italian", "Swedish",      "Swiss",
+                                        "Swiss"};
   uint8_t c = st_session_country();
   return c < sizeof k_names / sizeof *k_names ? k_names[c] : "other";
 }
 
 static void draw_status(const console_info_menu_t *menu) {
-  char text[64], a[24];
+  char text[64], a[32], ip[24];
   console_draw_text("Status", LEFT, 102, 1, 15, -1);
 
   label("Wi-Fi", LEFT, 116);
-  if (console_net_status()) {
-    snprintf(text, sizeof text, "%s", console_net_status());
+  const char *net = console_net_status();
+  if (net) {
+    snprintf(text, sizeof text, "%s", strncmp(net, "Wi-Fi: ", 7) == 0 ? net + 7 : net);
   } else {
-    console_net_address(a, sizeof a);
-    snprintf(text, sizeof text, "%.20s, %s", console_net_ssid(), a);
+    console_net_address(ip, sizeof ip);
+    snprintf(text, sizeof text, "%s, %s", clip(console_net_ssid(), 20, a), ip);
   }
   value(text, VALUE_X, 116, W - LEFT);
 
@@ -309,7 +340,7 @@ static void draw_status(const console_info_menu_t *menu) {
 void console_info_frame(const console_info_menu_t *menu, uint32_t now, uint8_t ground,
                         uint8_t quiet, uint8_t bar) {
   s_quiet = quiet;
-  if (console_sync_busy()) {
+  if (console_sync_lists_changing()) {
     s_recount = true; /* the lists are being replaced */
   } else {
     if (s_recount) {
