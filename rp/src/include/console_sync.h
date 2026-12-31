@@ -96,6 +96,13 @@ bool console_sync_busy(void);
 /* True once every list on the card is the host's catalogue's. */
 bool console_sync_current(void);
 
+/* How many letters' lists are still to be fetched for the host's catalogue;
+ * -1 while it has not been compared with the card's. */
+int console_sync_lists_left(void);
+
+/* The card's free space, in megabytes; false until it is known. */
+bool console_sync_free_mb(uint32_t *mb);
+
 /* True while the newest homebrew's list may still come: a new catalogue is
  * not in place yet (also while a failure waits for its retry), or the card's
  * list is not the catalogue's and the host has not been asked the last time. */

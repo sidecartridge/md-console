@@ -48,6 +48,12 @@ console_net_state_t console_net_state(void);
  * wrong password", ...), or NULL when it is up. */
 const char *console_net_status(void);
 
+/* The Wi-Fi network's name, this device's address in it (while up) and the
+ * HOST setting ("" when empty): for the information screen. */
+const char *console_net_ssid(void);
+void console_net_address(char *out, unsigned size);
+const char *console_net_host(void);
+
 /* Starts fetching `path` (relative to the host, "console/INDEX/Q.IDX") to
  * `dest` on the card (a full path; missing folders are made). It must arrive
  * with `size` bytes and CRC-32 `crc`, as the published layout lists them, or
