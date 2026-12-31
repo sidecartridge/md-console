@@ -162,10 +162,10 @@ static const char *now_text(const console_info_menu_t *menu, uint32_t now) {
   if (console_sync_busy()) return "asking the server for its catalogue";
   if (!console_sync_current()) return "waiting to ask the server again";
   if (!menu->walk_done) {
-    return console_sync_room_to_fill() ? "looking for what is missing"
-                                       : "paused: the card is short of space";
+    if (!console_sync_room_to_fill()) return "paused: the card is short of space";
+    return menu->walk_waiting ? "some files failed: trying again soon"
+                              : "looking for what is missing";
   }
-  if (menu->walk_missed) return "some files failed: restart to retry";
   const console_count_t *t = console_count_tunes();
   if (console_count_tunes_ready() && t->tunes_here < t->tunes) {
     if (!console_sound_music_on()) return "the tunes wait for the music (F1)";

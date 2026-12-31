@@ -22,11 +22,12 @@
 #include "console_sync.h"
 #include "pico/stdlib.h"
 
-/* A join gets this long to reach an address, and is started again this many
- * times after a failure that may pass (no answer, no such network yet); a
- * wrong password is final. */
+/* A join gets this long to reach an address. After a failure it is tried
+ * again for good, a little later each time: a router that restarts must not
+ * end the downloads. A wrong password is final, unless this network was
+ * joined since the start: a router coming back may refuse one it accepted. */
 #define JOIN_TIMEOUT_MS 30000u
-#define JOIN_ATTEMPTS 3
+static const uint8_t k_join_waits_s[] = {1, 5, 10, 20, 40, 60};
 /* While up, the link is looked at once a second. */
 #define LINK_CHECK_MS 1000u
 /* The card writes a download may take in one pass of the main loop, after
@@ -51,6 +52,8 @@ static uint32_t s_work_us = 10000u; /* the pass's own work: rises at once, falls
 static console_net_state_t s_state = CONSOLE_NET_OFF;
 static const char *s_status = "No Wi-Fi set up";
 static int s_attempt;
+static bool s_was_up;     /* joined once since the start */
+static bool s_join_again; /* CONSOLE_NET_FAILED until s_deadline, then a join */
 static absolute_time_t s_deadline;
 static absolute_time_t s_next_check;
 static char s_ssid[MAX_SSID_LENGTH];
@@ -62,18 +65,28 @@ static void set_state(console_net_state_t state, const char *status) {
   s_status = status;
 }
 
-static bool start_join(void) {
+/* Failed for now: joined again after a wait. */
+static void join_later(const char *why) {
+  unsigned i = (unsigned)s_attempt - 1u, last = sizeof k_join_waits_s - 1u;
+  uint32_t wait = k_join_waits_s[i < last ? i : last];
+  DPRINTF("net: %s, again in %lu s\n", why, (unsigned long)wait);
+  set_state(CONSOLE_NET_FAILED, why);
+  s_deadline = make_timeout_time_ms(wait * 1000u);
+  s_join_again = true;
+}
+
+static void start_join(void) {
   s_attempt++;
+  s_join_again = false;
   int err = network_wifiStaConnect();
   if (err != NETWORK_WIFI_STA_CONN_OK) {
     DPRINTF("net: cannot start joining %s (%d)\n", s_ssid, err);
-    set_state(CONSOLE_NET_FAILED, "Wi-Fi did not start");
-    return false;
+    join_later("Wi-Fi did not start");
+    return;
   }
   DPRINTF("net: joining %s (attempt %d)\n", s_ssid, s_attempt);
   set_state(CONSOLE_NET_JOINING, "Joining Wi-Fi");
   s_deadline = make_timeout_time_ms(JOIN_TIMEOUT_MS);
-  return true;
 }
 
 /* While the frame waits for the ST's acknowledgement (most of a frame, at
@@ -135,6 +148,7 @@ static void poll_join(void) {
     ip_addr_t ip = network_getCurrentIp();
     DPRINTF("net: up, %s\n", ipaddr_ntoa(&ip));
     set_state(CONSOLE_NET_UP, NULL);
+    s_was_up = true;
     s_next_check = make_timeout_time_ms(LINK_CHECK_MS);
     return;
   }
@@ -142,7 +156,7 @@ static void poll_join(void) {
   bool final = false;
   if (status == BADAUTH_ERROR) {
     why = "Wi-Fi: wrong password";
-    final = true;
+    final = !s_was_up;
   } else if (status == CONNECT_FAILED_ERROR) {
     why = "Wi-Fi: network not found";
   } else if (status == GENERIC_ERROR) {
@@ -152,11 +166,11 @@ static void poll_join(void) {
   }
   if (why == NULL) return; /* still joining */
   DPRINTF("net: %s, %s\n", s_ssid, why);
-  if (!final && s_attempt < JOIN_ATTEMPTS) {
-    start_join();
-    return;
+  if (final) {
+    set_state(CONSOLE_NET_FAILED, why);
+  } else {
+    join_later(why);
   }
-  set_state(CONSOLE_NET_FAILED, why);
 }
 
 /* While up: the link, once a second. A link lost is joined again. */
@@ -184,6 +198,7 @@ static void make_parents(const char *path) {
 }
 
 volatile console_net_times_t consoleNetTimes;
+volatile console_net_failures_t consoleNetFailures;
 volatile uint32_t consoleQuiet, consoleQuietAck;
 static uint32_t s_ended_us;   /* the last file's end, 0 before the first */
 static uint32_t s_checks_at;  /* consoleNetTimes.checks at the last file's end */
@@ -237,8 +252,32 @@ static bool use_slot(int slot) {
   return true;
 }
 
+/* Why a file failed, kept in release builds too (over SWD). A download the
+ * menu dropped is no failure. */
+static void record_failure(download_err_t err, uint32_t bytes) {
+  if (err == DOWNLOAD_FORCEDABORT_ERROR) return;
+  volatile console_net_failures_t *f = &consoleNetFailures;
+  switch (err) {
+    case DOWNLOAD_TIMEOUT_ERROR: f->timeouts++; break;
+    case DOWNLOAD_TRANSFER_ERROR: f->transfers++; break;
+    case DOWNLOAD_HTTPSTATUS_ERROR: f->statuses++; break;
+    case DOWNLOAD_CHECK_ERROR: f->checks++; break;
+    default: f->others++; break;
+  }
+  f->lastError = (uint32_t)err;
+  f->lastStatus = (uint32_t)download_getHttpStatus();
+  f->lastResult = (uint32_t)download_getHttpcResult();
+  f->lastBytes = bytes;
+  const char *path = strstr(n->url, "/console/"); /* the end tells the file */
+  path = path ? path + 9 : n->url;
+  size_t i = 0;
+  for (; path[i] && i < sizeof f->lastPath - 1; i++) f->lastPath[i] = path[i];
+  for (; i < sizeof f->lastPath; i++) f->lastPath[i] = '\0';
+}
+
 static void poll_fetch(void) {
   download_poll_t r = download_poll();
+  consoleNetFailures.retries = download_getRetries();
   if (r == DOWNLOAD_POLL_CONTINUE) return;
   uint32_t seen = time_us_32();
   download_err_t err = download_finish();
@@ -247,6 +286,9 @@ static void poll_fetch(void) {
   if (r != DOWNLOAD_POLL_COMPLETED || err != DOWNLOAD_OK) {
     DPRINTF("net: fetch failed, %s (error %d, HTTP %d)\n", n->url, err,
             download_getHttpStatus());
+    download_stats_t st;
+    download_getStats(&st);
+    record_failure(err, st.bytes);
     n->fetch = CONSOLE_FETCH_FAILED;
     return;
   }
@@ -371,6 +413,10 @@ void console_net_poll(void) {
   if (s_state == CONSOLE_NET_OFF) return;
   network_safePoll();
   if (s_state == CONSOLE_NET_JOINING) poll_join();
+  if (s_state == CONSOLE_NET_FAILED && s_join_again && !any_busy() &&
+      absolute_time_diff_us(get_absolute_time(), s_deadline) <= 0) {
+    start_join();
+  }
   if (s_state == CONSOLE_NET_UP && !any_busy()) poll_link();
   /* Each download's write budget asked in turn, the first in turn writing
    * first: against the frame's deadline the second gets what is left before
@@ -433,6 +479,7 @@ bool console_net_fetch_on(int slot, const char *path, const char *dest, uint32_t
   if (download_start() != DOWNLOAD_OK) {
     DPRINTF("net: fetch did not start, %s (error %d)\n", n->url,
             download_getError());
+    record_failure(download_getError(), 0);
     download_finish();
     n->fetch = CONSOLE_FETCH_FAILED;
     return true; /* its failure is reported as a result */

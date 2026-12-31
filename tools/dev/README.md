@@ -150,7 +150,8 @@ sound, and since boot the longest pass; then how many passes took over 20, 40, 6
 `card` reads `sdcardTraffic` (`sdcard.c`): FatFs's sector reads and writes, their sectors and
 time, per second with `--watch`.
 
-`downloads` reads md-console's `consoleNetTimes` (`console_net.h`), release builds included, and
+`downloads` reads md-console's `consoleNetTimes` and `consoleNetFailures` (`console_net.h`:
+why files failed since boot, and the last one), release builds included, and
 prints its sums per file: the fetch's start (the file opened, the request sent), the wait for
 the headers, the body, the main loop noticing the last byte, the close, the rename (from the close to the
 file under its name: the next file's request goes out first, so it holds that too), the gap from

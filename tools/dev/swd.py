@@ -1029,6 +1029,34 @@ def cmd_counters(args: argparse.Namespace) -> int:
         return 0
 
 
+# console_net_failures_t (rp/src/include/console_net.h): its words, then the
+# last file's name.
+FAILURE_FIELDS = ("timeouts", "transfers", "statuses", "checks", "others",
+                  "retries", "lastError", "lastStatus", "lastResult",
+                  "lastBytes")
+FAILURE_NAME_BYTES = 24
+
+
+def failures_summary(elf: str) -> str:
+    """The files that failed since boot, by cause, and the last one."""
+    sym = elf_symbols(elf, "consoleNetFailures")
+    if "consoleNetFailures" not in sym:
+        return "failures not recorded by this build"
+    base = sym["consoleNetFailures"][0]
+    raw = read_memory(base, 4 * len(FAILURE_FIELDS) + FAILURE_NAME_BYTES)
+    v = dict(zip(FAILURE_FIELDS, struct.unpack_from(f"<{len(FAILURE_FIELDS)}I", raw)))
+    line = "failed: " + ", ".join(
+        f"{label} {v[f]}" for f, label in (
+            ("timeouts", "no answer"), ("transfers", "cut short"),
+            ("statuses", "HTTP status"), ("checks", "wrong size or CRC"),
+            ("others", "other"))) + f"; requests sent again {v['retries']}"
+    if v["lastError"]:
+        name = raw[4 * len(FAILURE_FIELDS):].split(b"\0")[0].decode("ascii", "replace")
+        line += (f"; the last: {name}, error {v['lastError']}, HTTP {v['lastStatus']}, "
+                 f"httpc {v['lastResult']}, {v['lastBytes']} bytes")
+    return line
+
+
 # console_net_times_t (rp/src/include/console_net.h), word by word.
 DOWNLOAD_FIELDS = ("files", "startUs", "headersUs", "bodyUs", "seenUs",
                    "closeUs", "renameUs", "gapUs", "gaps", "checkUs",
@@ -1072,6 +1100,7 @@ def cmd_downloads(args: argparse.Namespace) -> int:
     prev = read()
     print(time.strftime("%H:%M:%S ") + "since boot: " + downloads_summary(prev),
           flush=True)
+    print(failures_summary(elf), flush=True)
     try:
         while args.watch:
             time.sleep(args.watch)

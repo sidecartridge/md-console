@@ -2035,7 +2035,12 @@ static const int8_t k_bg_files[] = {AHEAD_TIL, AHEAD_PIC, AHEAD_MNU, AHEAD_TXT, 
 #define BG_FILES ((int)(sizeof k_bg_files / sizeof *k_bg_files))
 static struct {
   bool started, done;
-  bool missed;      /* a file skipped (it failed): the lap leaves no mark */
+  bool missed;      /* files left out that no list names: another lap */
+  bool waiting;     /* some failed: tried again at retry_at */
+  uint32_t retry_at;
+  int rounds;       /* waits so far, each twice as long as the last */
+  int nf;           /* files that failed, in s_bg_failed, oldest first */
+  int again;        /* how many of them this round has still to try */
   int first_li;     /* where the lap started */
   int li, k;        /* the game the walk is at */
   bool loaded;      /* its record read */
@@ -2053,6 +2058,20 @@ static struct {
  * the heap, taken once: the debug build has no static room for it. */
 #define BG_QUEUE 4
 static console_want_t *s_bg_queue;
+/* The files that failed, after the queue in the same memory: tried again when
+ * the lap has ended, after a wait. More than these: the whole lap again. */
+#define BG_FAILED 12
+#define BG_RETRY_MS 60000u /* the first wait; doubled up to 16 minutes */
+#define BG_RETRY_DOUBLINGS 4
+static console_want_t *s_bg_failed;
+
+static void background_failed(const console_want_t *w) {
+  if (s_bg.nf < BG_FAILED) {
+    s_bg_failed[s_bg.nf++] = *w;
+  } else {
+    s_bg.missed = true;
+  }
+}
 
 /* The walk starts over (a new list, a new catalogue): from the letter in view. */
 static void restart_background(void) {
@@ -2084,15 +2103,15 @@ static void background_step(bool walked) {
 
 static void background_next_game(void) { background_step(true); }
 
-/* The queue settled: a file that arrived leaves it, one that failed too
- * (and the lap leaves no mark); the others are offered, in order. */
+/* The queue settled: a file that arrived leaves it, one that failed goes to
+ * the list of those tried again later; the others are offered, in order. */
 static void background_queue(console_want_t *w, int *n, uint32_t now) {
   int kept = 0;
   for (int i = 0; i < s_bg.nq; i++) {
     console_want_t *e = &s_bg_queue[i];
     if (console_sync_have(e, false)) continue;
     if (console_sync_failed(e->path, now)) {
-      s_bg.missed = true;
+      background_failed(e);
       continue;
     }
     if (kept != i) s_bg_queue[kept] = *e;
@@ -2102,23 +2121,60 @@ static void background_queue(console_want_t *w, int *n, uint32_t now) {
   s_bg.nq = kept;
 }
 
+/* The lap has ended with files that failed: after a wait, those again, or
+ * the lap when there were too many to keep. True when the card is whole. */
+static bool background_again(uint32_t now) {
+  if (s_bg.again > 0) { /* this round's next, one a frame */
+    console_want_t x = s_bg_failed[0];
+    s_bg.again--;
+    s_bg.nf--;
+    memmove(s_bg_failed, s_bg_failed + 1, (size_t)s_bg.nf * sizeof *s_bg_failed);
+    if (!console_sync_have(&x, true)) s_bg_queue[s_bg.nq++] = x;
+    return false;
+  }
+  if (s_bg.nq > 0) return false;
+  if (s_bg.nf == 0 && !s_bg.missed) return true;
+  if (!s_bg.waiting) {
+    uint32_t wait = BG_RETRY_MS << (s_bg.rounds < BG_RETRY_DOUBLINGS ? s_bg.rounds
+                                                                     : BG_RETRY_DOUBLINGS);
+    s_bg.rounds++;
+    s_bg.waiting = true;
+    s_bg.retry_at = now + wait;
+    DPRINTF("menu: background, %d files failed%s, again in %lu s\n", s_bg.nf,
+            s_bg.missed ? " and more" : "", (unsigned long)(wait / 1000u));
+    return false;
+  }
+  if ((int32_t)(now - s_bg.retry_at) < 0) return false;
+  s_bg.waiting = false;
+  if (s_bg.missed) { /* every game again: the cursor is where the lap began */
+    s_bg.missed = s_bg.through = false;
+    s_bg.nf = s_bg.walked = s_bg.page = 0;
+    s_bg.loaded = false;
+    s_bg.file = 0;
+  } else {
+    s_bg.again = s_bg.nf;
+  }
+  DPRINTF("menu: background, the failed files again\n");
+  return false;
+}
+
 static void background_wants(console_want_t *w, int *n, uint32_t now) {
   if (s_bg.done || *n >= CONSOLE_WANTS_MAX || !console_sync_room_to_fill()) return;
   if (console_sync_busy()) return; /* the lists first: the walk needs them all */
   if (s_bg_queue == NULL) {
-    s_bg_queue = malloc(BG_QUEUE * sizeof *s_bg_queue);
+    s_bg_queue = malloc((BG_QUEUE + BG_FAILED) * sizeof *s_bg_queue);
     if (s_bg_queue == NULL) return; /* tried again next frame */
+    s_bg_failed = s_bg_queue + BG_QUEUE;
   }
   background_queue(w, n, now);
+  if (s_bg.nq >= BG_QUEUE) return; /* enough found ahead */
   if (s_bg.through) {
-    if (s_bg.nq > 0) return;
+    if (!background_again(now)) return;
     s_bg.done = true;
-    DPRINTF("menu: background done%s\n",
-            s_bg.missed ? ", some files failed" : ", every game's files on the card");
-    if (!s_bg.missed) console_sync_mark_walked();
+    DPRINTF("menu: background done, every game's files on the card\n");
+    console_sync_mark_walked();
     return;
   }
-  if (s_bg.nq >= BG_QUEUE) return; /* enough found ahead */
   if (!s_bg.started) {
     s_bg.started = true;
     if (console_sync_walked()) {
@@ -2185,7 +2241,7 @@ static void background_wants(console_want_t *w, int *n, uint32_t now) {
     s_bg.checked = false;
     if (f == AHEAD_TIL) s_bg.page = page;
     if (console_sync_failed(x.path, now)) {
-      s_bg.missed = true;
+      background_failed(&x);
       return;
     }
     if (!console_sync_have(&x, true)) {
@@ -2422,7 +2478,7 @@ static void fetch_lists(uint32_t now) {
 }
 
 static void info_frame(uint32_t now) {
-  console_info_menu_t m = {.walk_done = s_bg.done, .walk_missed = s_bg.missed,
+  console_info_menu_t m = {.walk_done = s_bg.done, .walk_waiting = s_bg.waiting,
                            .prefetch = s_prefetch};
   for (int i = 0; i < CONSOLE_LETTERS; i++) {
     if (s_counts[i] < 0) continue;
