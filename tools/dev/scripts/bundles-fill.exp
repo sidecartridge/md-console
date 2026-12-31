@@ -1,0 +1,32 @@
+# An empty card filled from a host that has bundles: the bundles, then what is
+# in none, then every game counted on the card (F3), and the pictures unpacked
+# on the screen. Run it with --realtime on an empty card, with a firmware whose
+# HOST is a server with the sample (tools/dev/content_server.py, build/sample).
+expect hello menu: new ST session
+expect list sync: the bundles' list updated
+key f3
+expect open menu: information
+sleep 3
+shot bundles
+expect through menu: background, the bundles are done
+expect whole menu: background done, every game's files on the card
+expect marked sync: the card holds catalogue [0-9]+ whole
+sleep 22
+shot whole
+key esc
+expect closed menu: information closed
+key 0x30
+expect b menu: key B.*
+expect hero menu: hero .*
+sleep 1.5
+shot hero
+key space
+expect open2 menu: .*preview of.*
+sleep 1.5
+shot title
+key right
+sleep 1
+shot second
+key right
+sleep 1
+shot third

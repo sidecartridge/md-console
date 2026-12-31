@@ -4,6 +4,8 @@
 
 - New `!` row, before `0`: the 100 newest homebrew games, newest first, each with the day
   it was added.
+- An empty card fills with a fraction of the requests: the games' pictures and texts now
+  come compressed, many in one file. A card that already has the games stays as it is.
 - New information screen, on F3: how much of the catalogue is on the card and how much is
   still to download, what is arriving now (or why nothing is), your network, card, Atari
   and settings.

@@ -10,7 +10,7 @@ too, so a change here may affect it as well.
 - **Computed when published, not on the RP.** Everything the RP would otherwise derive (a
   picture's palette and its two menu colours, a tile's dithered ghost, a description's line breaks,
   sort order, sizes and checksums) is in the files. The RP reads fixed offsets and parses nothing.
-- **The card mirrors the host.** A file at `<base>/console/<path>` is cached on the card at
+- **The card mirrors the host** (but for the bundles, below). A file at `<base>/console/<path>` is cached on the card at
   `<folder>/<path>` (`<folder>` is the app's `FOLDER` setting, `/console` by default). Every name is
   8.3, upper case.
 - **Plain HTTP, final URLs.** `<base>` is `http://ataristdb.sidecartridge.com/v2`. Every file answers `200`
@@ -45,6 +45,10 @@ console/
   MUSIC/TUNES.IDX        the tunes: number, length, credit, size, checksum
   MUSIC/<nn>.YMR         a tune: YM register frames
   NEW.IDX                optional: the newest homebrew, with dates (the `!` row)
+  BUNDLES.IDX            optional: the bundles below, with their sizes and checksums
+  BUNDLE/GAME/<xx>/<crc>.BND   the .PIC, .PLY and .TXT files of GAME/<xx>/, compressed
+  BUNDLE/MENU/<nn>/<crc>.BND   the .MNU files whose id's first 6 bits are <nn> (00..3F)
+  BUNDLE/SET/<crc>.BND         every .SET file
 ```
 
 `<id>`, `<menu>` and `<set>` are a u32 written as 8 upper-case hex digits, and `<xx>` is the
@@ -197,6 +201,56 @@ game, 12 bytes, newest first, equal dates in order of id:
 
 The file is 32 + 12 × entries bytes, 1,232 at most. A reader ignores it when its magic, version,
 size, CRC-32 or serial does not match, and skips an entry whose game is not in its letter's index.
+
+## BUNDLES.IDX and the bundles (optional)
+
+The same files again, many to a request, for a reader that fills an empty card (md-console from v1.1.0): a first
+fill asks for hundreds of files, not thousands, and a fifth of the bytes. They may be missing, and a reader
+must work without them; every file they hold is also published on its own, as above. The disks, the
+tiles, the tunes and the indexes are in no bundle. The layout's version stays 5.
+
+`BUNDLES.IDX` is served uncached, like `CATALOG.BIN`, and published with it. Header, 32 bytes: `"MDCX"`, u16
+version 1, u16 entries (321), u16 entry size (12), 2 bytes 0, u32 the serial of the `CATALOG.BIN` it belongs
+to, u32 the CRC-32 of the entries, 12 bytes 0. Then 321 entries, always in this order: `GAME` 00 to FF, `MENU`
+00 to 3F, `SET`. 3,884 bytes in all. An entry, 12 bytes:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | the bundle's size in bytes, 0 when there is none (no files) |
+| 4 | 4 | its CRC-32, which is also its name on the host (8 upper-case hex digits) |
+| 8 | 2 | the files in it |
+| 10 | 2 | 0 |
+
+A reader ignores the list when its magic, version, size, CRC-32 or serial does not match. A bundle's name changes with
+its bytes, so it may be cached for ever and a list always matches its bundles. The export keeps a bundle whose files
+have not changed, byte for byte (another compressor would give other bytes, and every reader would fetch it again),
+uploads the bundles before their list, and leaves the replaced ones on the host: a fill under way still asks for them.
+
+A bundle: a 16-byte header, `"MDCB"`, u16 version 1, u16 files, u8 its group (0 `GAME`, 1 `MENU`, 2 `SET`), u8 its
+number in the group, 6 bytes 0; then the directory, 20 bytes a file, sorted by id, then kind; then the files' bytes:
+
+| Offset | Size | Field |
+| --- | --- | --- |
+| 0 | 4 | the id in the file's name |
+| 4 | 4 | where its bytes start, from the start of the bundle |
+| 8 | 2 | how many they are |
+| 10 | 2 | the file's size |
+| 12 | 4 | the file's CRC-32 (the one its index record lists) |
+| 16 | 1 | kind: 0 `.PIC`, 1 `.PLY`, 2 `.TXT`, 3 `.MNU`, 4 `.SET` |
+| 17 | 1 | method: 0 stored, 1 raw deflate (RFC 1951) with a window of 1 KB (zlib's `wbits` -10) |
+| 18 | 2 | 0 |
+
+Each file is compressed on its own, or stored when that is no larger; a `.SET` is always stored, since md-console reads
+it where it has no memory to unpack. Nothing in a bundle names its publication: the
+same files give the same bundle.
+
+On the card, md-console keeps each bundle as it is, as `BUNDLE.BND` in the first folder of those it covers
+(`GAME/51/BUNDLE.BND`, `MENU/A0/BUNDLE.BND`, `DISK/00/BUNDLE.BND`), and unpacks a file when it is shown. A file of its
+own comes before the bundle's. When a newer catalogue replaces a file, its method in the card's bundle becomes 255:
+not there. So a bundle's own CRC-32 is checked when it arrives and never after; each file's is the one to trust.
+
+Bundles are for filling a card. md-console fetches one when the card has fewer than half of its files, and otherwise the
+missing files on their own, as after an update that changed a few.
 
 ## Changes and the cache
 

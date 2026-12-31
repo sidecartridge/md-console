@@ -17,6 +17,7 @@
 #include "console_sync.h"
 #include "constants.h"
 #include "debug.h"
+#include "console_bundle.h"
 #include "fb_blit.h"
 #include "fb_chunked.h"
 #include "pico/time.h"
@@ -117,7 +118,11 @@ static void __attribute__((noinline)) name_file(const char *path) {
   unsigned long id = 0;
   char letter;
   int pos;
-  if (strncmp(path, "GAME/", 5) == 0 && sscanf(path + 8, "%8lx", &id) == 1) {
+  if (console_bundle_is(path)) {
+    snprintf(s_now, sizeof s_now, "a bundle of %s", path[0] == 'G'   ? "games' screens and texts"
+                                                    : path[0] == 'M' ? "crackers' menu screens"
+                                                                     : "games' lists of disks");
+  } else if (strncmp(path, "GAME/", 5) == 0 && sscanf(path + 8, "%8lx", &id) == 1) {
     const char *what = strstr(path, ".PIC") ? "title screen"
                        : strstr(path, ".PLY") ? "play screen"
                                               : "text";

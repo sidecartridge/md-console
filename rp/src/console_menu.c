@@ -19,6 +19,7 @@
 
 #include "aconfig.h"
 #include "cart_shared.h"
+#include "console_bundle.h"
 #include "console_content.h"
 #include "console_count.h"
 #include "console_draw.h"
@@ -401,7 +402,32 @@ static void draw_confirm(void) {
                      s_quiet);
 }
 
+/* The hidden settings (Shift+F10 while browsing), named nowhere on screen or
+ * in the user's documents: a window over the browsing screen. */
+static bool s_settings;
+
+static void draw_settings(void) {
+  const int w = 256, h = 62, x0 = (W - w) / 2, y0 = 50;
+  fb_fill_rect(x0, y0, w, h, s_ground);
+  console_draw_dither(x0, y0, w, 1, s_quiet);
+  console_draw_dither(x0, y0 + h - 1, w, 1, s_quiet);
+  console_draw_dither(x0, y0, 1, h, s_quiet);
+  console_draw_dither(x0 + w - 1, y0, 1, h, s_quiet);
+  bool on = console_sync_bundles_on();
+  int there = console_sync_bundles();
+  console_draw_text("Settings", x0 + 8, y0 + 7, 1, 15, -1);
+  console_draw_small("Download games in", x0 + 8, y0 + 22, s_quiet);
+  console_draw_small(on ? "< bundles >" : "< single files >", x0 + 122, y0 + 22, 15);
+  console_draw_small(!on         ? "Each file on its own, as before."
+                     : there > 0 ? "The server has them."
+                     : there < 0 ? "Not known yet if the server has them."
+                                 : "The server has none: single files.",
+                     x0 + 8, y0 + 33, s_quiet);
+  console_draw_small("Left or right: change. Esc: close.", x0 + 8, y0 + 48, s_quiet);
+}
+
 static void publish(void) {
+  if (s_settings) draw_settings();
   if (s_confirm) draw_confirm();
   uint32_t t0 = time_us_32();
   fb_publish();
@@ -540,6 +566,7 @@ static bool s_intro_jingled;  /* the jingle after the last one */
 #define INTRO_JINGLE_AFTER_MS 150 /* the last bounce heard first */
 static bool s_intro_music;    /* the music's state to give back */
 static bool s_lshift, s_control; /* held: with S, the intro again */
+static bool s_rshift;
 
 void console_menu_intro(void) { s_intro = INTRO_ARMED; }
 
@@ -548,7 +575,7 @@ static void intro_start(void) {
   s_intro_at = now_ms();
   s_intro_landed = 0;
   s_intro_jingled = false;
-  s_lshift = s_control = false; /* their releases go to the intro */
+  s_lshift = s_rshift = s_control = false; /* their releases go to the intro */
   s_intro_music = console_sound_music_on();
   console_sound_music_now(false); /* the thuds alone; the music with the menu */
   DPRINTF("menu: intro\n");
@@ -738,6 +765,8 @@ void console_menu_close_files(void) {
   console_net_stop();
 }
 
+static void restart_background(void);
+
 static void act(const console_action_t *a, uint32_t now) {
   if (s_confirm) { /* fire: yes; a direction: no */
     if (a->button == CONSOLE_FIRE) {
@@ -748,6 +777,13 @@ static void act(const console_action_t *a, uint32_t now) {
       console_sound_effect(CONSOLE_SND_BACK, 0);
       DPRINTF("menu: staying in md-console\n");
     }
+    return;
+  }
+  if (s_settings) {
+    if (a->button == CONSOLE_UP || a->button == CONSOLE_DOWN) return; /* one setting */
+    console_sync_set_bundles(!console_sync_bundles_on());
+    restart_background(); /* the rest comes the other way from now on */
+    console_sound_effect(CONSOLE_SND_MOVE, 0);
     return;
   }
   if (s_mode == MODE_SEARCH) {
@@ -1168,7 +1204,28 @@ static void read_controls(uint32_t now) {
   while (ikbd_pop_key(&k)) {
     /* Left Shift + Control + S while browsing: the logo's intro again. */
     if (k.scancode == CONSOLE_SCAN_LSHIFT) s_lshift = k.is_press;
+    if (k.scancode == CONSOLE_SCAN_RSHIFT) s_rshift = k.is_press;
     if (k.scancode == CONSOLE_SCAN_CONTROL) s_control = k.is_press;
+    if (k.scancode == CONSOLE_SCAN_SETTINGS || (s_settings && k.scancode == CONSOLE_SCAN_ESC)) {
+      if (!k.is_press) continue;
+      if (s_settings) {
+        s_settings = false;
+        console_sound_effect(CONSOLE_SND_BACK, 0);
+        DPRINTF("menu: settings closed\n");
+      } else if ((s_lshift || s_rshift) && s_mode == MODE_BROWSE && !s_confirm) {
+        s_settings = true;
+        console_sound_effect(CONSOLE_SND_OPEN, 0);
+        DPRINTF("menu: settings\n");
+      }
+      continue;
+    }
+    if (s_settings) { /* the arrows and fire only, to act() */
+      if (k.scancode == CONSOLE_SCAN_FIRE || k.scancode == CONSOLE_SCAN_LEFT ||
+          k.scancode == CONSOLE_SCAN_RIGHT) {
+        console_input_key(&s_input, k.scancode, k.is_press, now);
+      }
+      continue;
+    }
     if (k.is_press && k.scancode == CONSOLE_SCAN_S && s_lshift && s_control &&
         s_mode == MODE_BROWSE && !s_confirm) {
       intro_start();
@@ -2050,6 +2107,10 @@ static struct {
   int walked, total; /* games walked this lap, and the catalogue's */
   int page;         /* the last tile page looked for, from 1 (0: none) */
   int nq;           /* missing files found ahead, offered in order */
+  bool bundled;     /* the bundles have been gone through, before the games */
+  int bundle, shard; /* the next one, and the next folder it covers */
+  unsigned here;    /* its files found on the card so far */
+  uint8_t whole[(CONSOLE_BUNDLES + 7) / 8]; /* the bundles on the card with all their files */
   ahead_t game;
 } s_bg;
 /* The walk's look-ahead: missing files it found and offers until they arrive
@@ -2103,15 +2164,20 @@ static void background_step(bool walked) {
 
 static void background_next_game(void) { background_step(true); }
 
+static void bundle_whole(int k) { s_bg.whole[k / 8] |= (uint8_t)(1u << (k % 8)); }
+
 /* The queue settled: a file that arrived leaves it, one that failed goes to
  * the list of those tried again later; the others are offered, in order. */
 static void background_queue(console_want_t *w, int *n, uint32_t now) {
   int kept = 0;
   for (int i = 0; i < s_bg.nq; i++) {
     console_want_t *e = &s_bg_queue[i];
-    if (console_sync_have(e, false)) continue;
+    if (console_sync_have(e, false)) {
+      if (console_bundle_is(e->path)) bundle_whole(console_bundle_index(e->path));
+      continue;
+    }
     if (console_sync_failed(e->path, now)) {
-      background_failed(e);
+      if (!console_bundle_is(e->path)) background_failed(e); /* else its files, one by one */
       continue;
     }
     if (kept != i) s_bg_queue[kept] = *e;
@@ -2158,6 +2224,38 @@ static bool background_again(uint32_t now) {
   return false;
 }
 
+/* The bundles first: one is fetched when the card has fewer than half of its
+ * files (as files of their own or in an older bundle, which it replaces).
+ * A folder a frame. False once through and the last ones have arrived or
+ * failed: what is still missing then comes file by file. */
+static bool bundle_step(void) {
+  if (s_bg.bundle >= CONSOLE_BUNDLES) return s_bg.nq > 0;
+  console_bundle_t b;
+  bool there = console_bundles_entry(s_bg.bundle, &b);
+  if (there && s_bg.shard == 0) {
+    s_bg.here = console_bundle_files_in(&b);
+    if (s_bg.here == b.files) {
+      bundle_whole(s_bg.bundle++);
+      return true;
+    }
+  }
+  if (there && s_bg.shard < (b.shards ? b.shards : 256)) {
+    s_bg.here += console_bundle_files_alone(&b, (unsigned)s_bg.shard++);
+    return true;
+  }
+  if (there && 2u * s_bg.here < b.files) {
+    console_want_t *x = &s_bg_queue[s_bg.nq++];
+    snprintf(x->path, sizeof x->path, "%s", b.path);
+    x->size = b.size;
+    x->crc = b.crc;
+    x->absent = true;
+    console_sync_remove_bundle(b.path);
+  }
+  s_bg.bundle++;
+  s_bg.shard = 0;
+  return true;
+}
+
 static void background_wants(console_want_t *w, int *n, uint32_t now) {
   if (s_bg.done || *n >= CONSOLE_WANTS_MAX || !console_sync_room_to_fill()) return;
   if (console_sync_busy()) return; /* the lists first: the walk needs them all */
@@ -2198,6 +2296,15 @@ static void background_wants(console_want_t *w, int *n, uint32_t now) {
             resumed ? ", where the last walk got to" : "");
     if (s_bg.total == 0) s_bg.through = true;
   }
+  if (!s_bg.bundled) {
+    int bundles = console_sync_bundles();
+    if (bundles < 0) return; /* the host's answer first */
+    if (bundles > 0) {
+      if (bundle_step()) return;
+      s_bg.bundled = true;
+      DPRINTF("menu: background, the bundles are done\n");
+    }
+  }
   for (int guard = 0; guard < CONSOLE_LETTERS && s_counts[s_bg.li] <= 0 && !s_bg.through;
        guard++) {
     s_bg.k = s_counts[s_bg.li] > 0 ? s_counts[s_bg.li] : 0; /* past its end */
@@ -2230,7 +2337,9 @@ static void background_wants(console_want_t *w, int *n, uint32_t now) {
     console_want_t x;
     /* A tile page once, with the first of its games that has a tile. */
     int page = s_bg.li * MAX_LETTER_GAMES + s_bg.k / (int)CONSOLE_TILES_A_PAGE + 1;
-    if ((f == AHEAD_TIL && page == s_bg.page) || !ahead_file(&s_bg.game, f, &x)) {
+    int in = -1;
+    if ((f == AHEAD_TIL && page == s_bg.page) || !ahead_file(&s_bg.game, f, &x) ||
+        ((in = console_bundle_index(x.path)) >= 0 && (s_bg.whole[in / 8] >> (in % 8) & 1u))) {
       s_bg.file++;
       s_bg.checked = false;
       continue;
@@ -2320,6 +2429,11 @@ static void follow(uint32_t id) {
   enter_letter(li);
 }
 
+/* True when what arrived is the file at `path`, or the bundle it is in. */
+static bool brought(const console_arrival_t *a, const char *path) {
+  return strcmp(path, a->path) == 0 || console_bundle_covers(a->path, path);
+}
+
 /* A file that arrived: the tile or the picture it belongs to, again. */
 static void arrived(const console_arrival_t *a, uint32_t now) {
   if (a->letter < 0) console_sound_arrived(a->path);
@@ -2371,15 +2485,15 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
   if (s_mode == MODE_PREVIEW || s_mode == MODE_LAUNCH) {
     if (s_shots && !s_shot_loaded) {
       shot_path(path, s_shot_kind[s_shot]);
-      if (strcmp(path, a->path) == 0) {
+      if (brought(a, path)) {
         show_shot(s_shot);
         cut_palette();
       }
     }
     game_path(path, "GAME", s_shown.id, "TXT");
-    if (strcmp(path, a->path) == 0) load_text();
+    if (brought(a, path)) load_text();
     game_path(path, "DISK", s_shown.set_id, "SET");
-    if (strcmp(path, a->path) == 0) load_set();
+    if (brought(a, path)) load_set();
     for (int i = 0; s_set_loaded && i < s_set.disks; i++) {
       disk_path(path, i);
       if (strcmp(path, a->path) == 0) s_disk_here[i] = true;
@@ -2395,9 +2509,9 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
     DPRINTF("menu: tile %d after %lu ms\n", t->k, (unsigned long)(now - t->want_at));
     t->loaded = false; /* loaded again from the card */
   }
-  if (s_has_shown && s_mode == MODE_BROWSE) {
+  if (s_has_shown && s_mode == MODE_BROWSE && !s_hero_picture) {
     game_path(path, "GAME", s_shown.id, "PIC");
-    if (strcmp(path, a->path) == 0) {
+    if (brought(a, path)) {
       DPRINTF("menu: hero picture %08lX after %lu ms\n", (unsigned long)s_shown.id,
               (unsigned long)(now - s_hero_want_at));
       s_has_shown = false; /* loaded again for the same game */
@@ -2451,6 +2565,7 @@ static void __attribute__((noinline)) hand_wants(uint32_t now) {
   for (int s = 0; s < 2 && s_nscreen > 0; s++) {
     const char *busy = console_sync_fetching_on(s);
     if (!busy[0]) continue;
+    if (s == 0 && console_bundle_is(busy)) continue; /* the other download makes room */
     bool for_screen = false, lacking = false;
     for (int i = 0; i < s_nscreen; i++) {
       if (strcmp(w[i].path, busy) == 0) for_screen = true;

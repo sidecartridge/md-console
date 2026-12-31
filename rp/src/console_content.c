@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "console_bundle.h"
 #include "crc32.h"
 #include "debug.h"
 #include "ff.h"
@@ -197,13 +198,39 @@ bool console_catalog_serial(uint32_t *serial) {
   return true;
 }
 
+/* Pieces of a file of its own: 1, 0 when they cannot be read, -1 when there is
+ * no such file. Its own frame: gone before a bundle is looked into, deep into
+ * FatFs on core 0's 4 KB stack. */
+static int __attribute__((noinline)) read_alone(const char *dir, uint32_t id, const char *ext,
+                                                const console_piece_t *piece, int n) {
+  char path[PATH_MAX_LEN];
+  FIL f;
+  console_item_path(dir, id, ext, path);
+  if (f_open(&f, path, FA_READ) != FR_OK) return -1;
+  bool ok = true;
+  UINT got = 0;
+  for (int i = 0; ok && i < n; i++) {
+    ok = f_lseek(&f, piece[i].at) == FR_OK &&
+         f_read(&f, piece[i].to, piece[i].len, &got) == FR_OK && got == piece[i].len;
+  }
+  f_close(&f);
+  return ok;
+}
+
+/* Pieces of a game's, a menu's or a disk set's file: from the file itself,
+ * else from the bundle it is in. */
+static bool item_read(const char *dir, uint32_t id, const char *ext, const console_piece_t *piece,
+                      int n) {
+  int alone = read_alone(dir, id, ext, piece, n);
+  return alone < 0 ? console_bundle_read(dir, id, ext, piece, n) : alone;
+}
+
 /* `first` lines into the file, up to `most`; the count at header byte `at`. */
 static int text_load(uint32_t id, unsigned at, unsigned first, unsigned most,
                      char (*lines)[CONSOLE_TEXT_LINE + 1]) {
-  char path[PATH_MAX_LEN];
   uint8_t d[TEXT_BYTES];
-  console_item_path("GAME", id, "TXT", path);
-  if (!read_at(path, 0, d, sizeof d) || memcmp(d, "MDCD", 4) != 0 || le16(d + 4) != 2 ||
+  const console_piece_t all = {0, sizeof d, d};
+  if (!item_read("GAME", id, "TXT", &all, 1) || memcmp(d, "MDCD", 4) != 0 || le16(d + 4) != 2 ||
       d[6] > CONSOLE_TEXT_LINES || d[7] > CONSOLE_STEP_LINES || d[at] > most) {
     return 0;
   }
@@ -223,27 +250,22 @@ int console_steps_load(uint32_t id, char lines[CONSOLE_STEP_LINES][CONSOLE_TEXT_
 }
 
 bool console_set_load(uint32_t set_id, console_set_t *out) {
-  char path[PATH_MAX_LEN];
   uint8_t head[SET_HEADER], disk[SET_DISK_BYTES];
-  console_item_path("DISK", set_id, "SET", path);
-  FIL f;
-  if (f_open(&f, path, FA_READ) != FR_OK) return false;
-  UINT got = 0;
-  bool ok = f_read(&f, head, sizeof head, &got) == FR_OK && got == sizeof head &&
-            memcmp(head, "MDCS", 4) == 0 && le16(head + 4) == 1 && head[6] >= 1 &&
-            head[6] <= CONSOLE_SET_DISKS_MAX;
-  if (ok) out->disks = head[6];
-  for (int i = 0; ok && i < out->disks; i++) {
-    ok = f_read(&f, disk, sizeof disk, &got) == FR_OK && got == sizeof disk;
-    if (ok) {
-      out->disk[i].size = le32(disk);
-      out->disk[i].crc = le32(disk + 4);
-      text_field(out->disk[i].label, disk + 8, 20);
-      out->disk[i].writes = disk[28] != 0;
-    }
+  const console_piece_t top = {0, sizeof head, head};
+  if (!item_read("DISK", set_id, "SET", &top, 1) || memcmp(head, "MDCS", 4) != 0 ||
+      le16(head + 4) != 1 || head[6] < 1 || head[6] > CONSOLE_SET_DISKS_MAX) {
+    return false;
   }
-  f_close(&f);
-  return ok;
+  out->disks = head[6];
+  for (int i = 0; i < out->disks; i++) {
+    const console_piece_t one = {SET_HEADER + (uint32_t)i * SET_DISK_BYTES, sizeof disk, disk};
+    if (!item_read("DISK", set_id, "SET", &one, 1)) return false;
+    out->disk[i].size = le32(disk);
+    out->disk[i].crc = le32(disk + 4);
+    text_field(out->disk[i].label, disk + 8, 20);
+    out->disk[i].writes = disk[28] != 0;
+  }
+  return true;
 }
 
 int console_tunes_count(void) {
@@ -274,26 +296,19 @@ bool console_tunes_entry(unsigned k, console_tune_entry_t *out) {
 bool console_picture_load(uint32_t id, const char *kind, unsigned first_row,
                           unsigned rows, uint8_t *packed,
                           uint16_t palette[16], console_roles_t *roles) {
-  char path[PATH_MAX_LEN];
-  console_item_path(strcmp(kind, "MNU") == 0 ? "MENU" : "GAME", id, kind, path);
-  FIL f;
-  if (f_open(&f, path, FA_READ) != FR_OK) return false;
   uint8_t head[PIC_HEADER + 32];
-  UINT got = 0;
-  bool ok = f_read(&f, head, sizeof head, &got) == FR_OK && got == sizeof head &&
-            memcmp(head, "MDCP", 4) == 0 && le16(head + 4) == PIC_VERSION &&
-            head[11] < 16 && head[12] < 16;
-  if (ok) {
-    for (int k = 0; k < 16; k++) palette[k] = le16(head + PIC_HEADER + 2 * k);
-    roles->ground = head[11];
-    roles->quiet = head[12];
-    uint32_t at = PIC_HEADER + 32 + first_row * CONSOLE_PIC_ROW_BYTES;
-    UINT len = rows * CONSOLE_PIC_ROW_BYTES;
-    ok = f_lseek(&f, at) == FR_OK && f_read(&f, packed, len, &got) == FR_OK &&
-         got == len;
+  const console_piece_t piece[2] = {
+      {0, sizeof head, head},
+      {PIC_HEADER + 32 + first_row * CONSOLE_PIC_ROW_BYTES, rows * CONSOLE_PIC_ROW_BYTES, packed}};
+  if (!item_read(strcmp(kind, "MNU") == 0 ? "MENU" : "GAME", id, kind, piece, 2) ||
+      memcmp(head, "MDCP", 4) != 0 || le16(head + 4) != PIC_VERSION || head[11] >= 16 ||
+      head[12] >= 16) {
+    return false;
   }
-  f_close(&f);
-  return ok;
+  for (int k = 0; k < 16; k++) palette[k] = le16(head + PIC_HEADER + 2 * k);
+  roles->ground = head[11];
+  roles->quiet = head[12];
+  return true;
 }
 
 _Static_assert(sizeof(console_new_t) == NEW_ENTRY, "a NEW.IDX entry is read as it is");

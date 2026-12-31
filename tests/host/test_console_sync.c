@@ -1,4 +1,4 @@
-// units: rp/src/console_sync.c rp/src/console_cache.c rp/src/console_content.c rp/src/console_count.c rp/src/crc32.c
+// units: rp/src/console_sync.c rp/src/console_cache.c rp/src/console_content.c rp/src/console_bundle.c rp/src/console_inflate.c rp/src/console_count.c rp/src/crc32.c
 /* The cache on the card (console_sync.c, unchanged) against a host that
  * publishes, corrects and moves games, and a card that runs short of space.
  * The card is a folder of the computer (FatFs's calls stand in below), the
@@ -18,6 +18,7 @@
 #include <unistd.h>
 
 #include "aconfig.h"
+#include "console_bundle.h"
 #include "console_content.h"
 #include "console_net.h"
 #include "console_sound.h"
@@ -42,7 +43,7 @@ static void host_path(const char *path, char *out) { snprintf(out, 300, "%s%s", 
 FRESULT f_open(FIL *fp, const char *path, BYTE mode) {
   char p[300];
   host_path(path, p);
-  fp->host = fopen(p, mode & FA_WRITE ? "wb" : "rb");
+  fp->host = fopen(p, mode & FA_CREATE_ALWAYS ? "wb" : mode & FA_WRITE ? "rb+" : "rb");
   if (bad_file && strstr(path, bad_file)) bad_open = fp->host;
   return fp->host ? FR_OK : FR_NO_FILE;
 }
@@ -208,6 +209,14 @@ unsigned int __rom_in_ram_start__[0x4000];
 uint32_t time_us_32(void) { return 0; }
 void console_sound_tunes_changed(void) {}
 SettingsContext *aconfig_getContext(void) { return NULL; }
+int settings_put_bool(SettingsContext *ctx, const char *key, bool value) {
+  (void)ctx; (void)key; (void)value;
+  return 0;
+}
+int settings_save(SettingsContext *ctx, bool disable_interrupts) {
+  (void)ctx; (void)disable_interrupts;
+  return 0;
+}
 SettingsConfigEntry *settings_find_entry(SettingsContext *ctx, const char *key) {
   static SettingsConfigEntry margin = {.value = "64"};
   (void)ctx;
@@ -655,6 +664,135 @@ static int case_new_behind(void) {
   TEST_END();
 }
 
+/* The bundle of game `g`'s three files, and a list of bundles with it alone. */
+static console_want_t publish_bundle(const game_t *g, uint32_t serial) {
+  uint8_t b[16 + 3 * (20 + 64)] = "MDCB", d[32 + 321 * 12] = "MDCX";
+  static const char *const k_ext[] = {"PIC", "PLY", "TXT"};
+  put16(b + 4, 1);
+  put16(b + 6, 3);
+  for (unsigned i = 0; i < 3; i++) {
+    char path[40];
+    snprintf(path, sizeof path, "GAME/%02X/%08X.%s", g->id >> 24, g->id, k_ext[i]);
+    hosted_t *h = on_host(path);
+    uint8_t *e = b + 16 + 20 * i;
+    put32(e, g->id);
+    put32(e + 4, 16 + 3 * 20 + 64 * i);
+    put16(e + 8, 64);
+    put16(e + 10, 64);
+    put32(e + 12, crc32_update(0, h->data, h->len));
+    e[16] = (uint8_t)i;
+    memcpy(b + 16 + 3 * 20 + 64 * i, h->data, 64);
+  }
+  console_want_t w = {.size = sizeof b, .crc = crc32_update(0, b, sizeof b)};
+  char path[40];
+  snprintf(w.path, sizeof w.path, "GAME/%02X/BUNDLE.BND", g->id >> 24);
+  snprintf(path, sizeof path, "BUNDLE/GAME/%02X/%08X.BND", g->id >> 24, w.crc);
+  publish(path, b, sizeof b);
+  put16(d + 4, 1);
+  put16(d + 6, 321);
+  put16(d + 8, 12);
+  put32(d + 12, serial);
+  uint8_t *e = d + 32 + 12 * (g->id >> 24);
+  put32(e, w.size);
+  put32(e + 4, w.crc);
+  put16(e + 8, 3);
+  put32(d + 16, crc32_update(0, d + 32, 321 * 12));
+  publish("BUNDLES.IDX", d, sizeof d);
+  return w;
+}
+
+static bool have(uint32_t id, const char *ext) {
+  console_want_t w = {0};
+  snprintf(w.path, sizeof w.path, "GAME/%02X/%08X.%s", id >> 24, id, ext);
+  return console_sync_have(&w, true);
+}
+
+/* A bundle fetched from its place on the host to its place on the card: its
+ * files are there, and none is fetched on its own. */
+static int case_bundle(void) {
+  game_t g[32];
+  publish_all(1, g, catalogue(g), 1);
+  console_want_t w = publish_bundle(&g[3], 1);
+  card_free = 1000ull * MB;
+  console_sync_init(true);
+  CHECK_EQ(console_sync_bundles(), -1);
+  passes(200);
+  CHECK_EQ(console_sync_bundles(), 1);
+  CHECK(!have(g[3].id, "PIC"));
+  console_sync_wants(&w, 1);
+  passes(4);
+  CHECK(here("GAME/13/BUNDLE.BND"));
+  CHECK(have(g[3].id, "PIC") && have(g[3].id, "PLY") && have(g[3].id, "TXT"));
+  CHECK(!have(g[4].id, "PIC"));
+  want_everything();
+  CHECK_EQ(on_host("GAME/13/13000001.PIC")->fetches, 0);
+  CHECK_EQ(on_host("GAME/14/14000001.PIC")->fetches, 1);
+  CHECK_EQ(on_host("BUNDLES.IDX")->fetches, 1);
+  CHECK_EQ(stale_files(), 0);
+  TEST_END();
+}
+
+/* On case_bundle's card, a newer catalogue corrects the picture and the play
+ * screen of the game in the bundle, and the host has no bundles for it. The
+ * files that changed are gone from the bundle and come on their own. */
+static int case_bundle_update(void) {
+  game_t g[32];
+  int n = catalogue(g);
+  g[3].version = 2;
+  publish_all(2, g, n, 1);
+  card_free = 1000ull * MB;
+  console_sync_init(true);
+  passes(200);
+  CHECK_EQ(console_sync_bundles(), 0);
+  CHECK(here("GAME/13/BUNDLE.BND"));
+  CHECK(!have(g[3].id, "PIC") && !have(g[3].id, "PLY") && !have(g[3].id, "TXT"));
+  want_everything();
+  CHECK_EQ(on_host("GAME/13/13000001.PIC")->fetches, 1);
+  CHECK_EQ(stale_files(), 0);
+  TEST_END();
+}
+
+/* A game new to its letter (moved from another): its file in the bundle is the
+ * one listed, so it stays. On a card of its own. */
+static int case_bundle_moved(void) {
+  game_t g[32];
+  int n = catalogue(g);
+  publish_all(1, g, n, 1);
+  console_want_t w = publish_bundle(&g[3], 1);
+  power_on(1000ull * MB);
+  console_sync_wants(&w, 1);
+  passes(4);
+  CHECK(have(g[3].id, "PIC"));
+  TEST_END();
+}
+static int case_bundle_moved_on(void) {
+  game_t g[32];
+  int n = catalogue(g);
+  g[3].letter = 'B';
+  publish_all(2, g, n, 1);
+  power_on(1000ull * MB);
+  CHECK(have(g[3].id, "PIC") && have(g[3].id, "TXT"));
+  TEST_END();
+}
+
+/* Single files, by the setting: the list is not asked for, until it is
+ * changed back. */
+static int case_no_bundles(void) {
+  game_t g[32];
+  publish_all(1, g, catalogue(g), 1);
+  publish_bundle(&g[3], 1);
+  card_free = 1000ull * MB;
+  console_sync_init(true);
+  console_sync_set_bundles(false);
+  passes(5000);
+  CHECK_EQ(console_sync_bundles(), 0);
+  CHECK_EQ(on_host("BUNDLES.IDX")->fetches, 0);
+  console_sync_set_bundles(true);
+  passes(10);
+  CHECK_EQ(console_sync_bundles(), 1);
+  TEST_END();
+}
+
 static int case_look_ahead(void) {
   game_t g[32];
   publish_all(1, g, catalogue(g), 1);
@@ -697,5 +835,10 @@ int main(void) {
   failed |= run("the new homebrew's list", case_new, false);
   failed |= run("the list kept", case_new_kept, false);
   failed |= run("the list behind its catalogue", case_new_behind, false);
+  failed |= run("a bundle", case_bundle, true);
+  failed |= run("a bundle's files corrected", case_bundle_update, false);
+  failed |= run("a bundle, its game moves", case_bundle_moved, true);
+  failed |= run("a bundle, its game moved", case_bundle_moved_on, false);
+  failed |= run("bundles off and on", case_no_bundles, true);
   return failed;
 }

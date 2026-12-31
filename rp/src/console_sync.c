@@ -13,6 +13,7 @@
 
 #include "aconfig.h"
 #include "cart_shared.h"
+#include "console_bundle.h"
 #include "console_cache.h"
 #include "console_content.h"
 #include "console_count.h"
@@ -40,7 +41,7 @@ typedef enum {
 } sync_state_t;
 
 /* What the download on its way is. */
-typedef enum { GET_NONE, GET_CATALOG, GET_LETTER, GET_TUNES, GET_NEW, GET_WANT, GET_EXTRA } get_t;
+typedef enum { GET_NONE, GET_CATALOG, GET_LETTER, GET_TUNES, GET_NEW, GET_BUNDLES, GET_WANT, GET_EXTRA } get_t;
 
 static sync_state_t s_state = SYNC_WAIT;
 static get_t s_get = GET_NONE;
@@ -55,6 +56,12 @@ static int s_letter = -1;  /* the one on its way */
 static bool s_new_checked;
 static bool s_updating; /* from a new catalogue until it is in place, retries included */
 static int s_new_tries;
+/* BUNDLES.IDX, optional like it; its first answer says whether the background
+ * download waits for bundles or goes on file by file. */
+static bool s_bundles_on = true;
+static int s_bundles = -1; /* console_sync_bundles() */
+static int s_bundles_tries;
+static uint32_t s_bundles_at;
 static int s_focus = 1;    /* the letter in view */
 
 static console_want_t s_wants[CONSOLE_WANTS_MAX];
@@ -163,6 +170,8 @@ void console_sync_init(bool card) {
   }
   SettingsConfigEntry *m = settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_CACHE_FREE);
   s_margin = (uint64_t)(m ? atoi(m->value) : 64) * 1024u * 1024u;
+  m = settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_BUNDLES);
+  s_bundles_on = !m || strcmp(m->value, "false") != 0;
   DPRINTF("sync: %u games in RECENT.BIN, keep %lu MB free\n", (unsigned)s_recency.count,
           (unsigned long)(s_margin >> 20));
 }
@@ -180,18 +189,24 @@ static void forget_present(const char *path) {
   }
 }
 
+/* The card asked for a file of that name. Its own frame (a FILINFO is 280
+ * bytes): gone before a bundle is looked into. */
+static bool __attribute__((noinline)) stands_alone(const char *rel) {
+  char path[CONSOLE_PATH_MAX];
+  FILINFO fi;
+  path_of(rel, path);
+  return f_stat(path, &fi) == FR_OK;
+}
+
 static bool on_card(const console_want_t *w) {
   for (int i = 0; i < PRESENT_MAX; i++) {
     if (strcmp(s_present[i], w->path) == 0) return true;
   }
-  char path[CONSOLE_PATH_MAX];
-  FILINFO fi;
-  path_of(w->path, path);
   uint32_t t0 = time_us_32();
-  FRESULT r = f_stat(path, &fi);
+  bool here = stands_alone(w->path) || console_bundle_has_file(w->path);
   consoleNetTimes.checkUs += time_us_32() - t0;
   consoleNetTimes.checks++;
-  if (r != FR_OK) return false;
+  if (!here) return false;
   mark_present(w->path);
   return true;
 }
@@ -401,7 +416,9 @@ static void removal_step(uint32_t now) {
     if (f_stat(path, &fi) == FR_OK && f_unlink(path) == FR_OK) {
       s_free += fi.fsize;
       removed++;
-      console_count_gone(top, strrchr(path, '/') + 1);
+      if (!console_bundle_has(top, s_evict.id[i], s_evict.kind[i])) {
+        console_count_gone(top, strrchr(path, '/') + 1);
+      }
     }
   }
   memset(s_present, 0, sizeof s_present); /* some of them are gone */
@@ -476,6 +493,13 @@ static int drop_file(const char *path) {
   return r == FR_OK ? 1 : 0;
 }
 
+/* The same for the file in a bundle. */
+static int drop_bundled(const char *dir, uint32_t id, const char *ext, uint32_t crc) {
+  int r = console_bundle_drop(dir, id, ext, crc);
+  if (r < 0) s_drop_error = true;
+  return r > 0 ? 1 : 0;
+}
+
 static int drop_game_files(const console_brief_t *g, unsigned files) {
   static const char *const kind[CONSOLE_CRCS] = {"PIC", "PLY", "TIL", "TXT", "MNU"};
   char path[CONSOLE_PATH_MAX];
@@ -483,12 +507,14 @@ static int drop_game_files(const console_brief_t *g, unsigned files) {
   for (int c = 0; c < CONSOLE_CRCS; c++) {
     if (!(files & 1u << c)) continue;
     bool menu = c == CONSOLE_CRC_MNU;
-    console_item_path(menu ? "MENU" : "GAME", menu ? g->menu : g->id, kind[c], path);
-    dropped += drop_file(path);
+    const char *dir = menu ? "MENU" : "GAME";
+    uint32_t id = menu ? g->menu : g->id;
+    console_item_path(dir, id, kind[c], path);
+    dropped += drop_file(path) + drop_bundled(dir, id, kind[c], g->crc[c]);
   }
   if (files & 1u << CONSOLE_DROP_SET) {
     console_item_path("DISK", g->set, "SET", path);
-    dropped += drop_file(path);
+    dropped += drop_file(path) + drop_bundled("DISK", g->set, "SET", g->set_crc);
   }
   return dropped;
 }
@@ -710,9 +736,16 @@ static void commit(uint32_t now) {
 
 /* ---- The download's owner ---- */
 
+/* A wanted file's path on the host: the card's, but for a bundle. */
+static void host_path(const console_want_t *w, char host[48]) {
+  char bundle[32];
+  if (console_bundle_is(w->path)) console_bundle_host_path(w->path, w->crc, bundle);
+  snprintf(host, 48, "console/%s", console_bundle_is(w->path) ? bundle : w->path);
+}
+
 static bool fetch_want(const console_want_t *w) {
   char host[48], dest[CONSOLE_PATH_MAX];
-  snprintf(host, sizeof host, "console/%s", w->path);
+  host_path(w, host);
   path_of(w->path, dest);
   if (!console_net_fetch(host, dest, w->size, w->crc)) return false;
   s_want = *w;
@@ -747,7 +780,7 @@ static void serve_second(uint32_t now) {
     const console_want_t *w = &s_wants[i];
     if (on_its_way(w, 0) || console_sync_have(w, !w->absent) || failed_lately(w, now)) continue;
     char host[48], dest[CONSOLE_PATH_MAX];
-    snprintf(host, sizeof host, "console/%s", w->path);
+    host_path(w, host);
     path_of(w->path, dest);
     if (console_net_fetch_on(1, host, dest, w->size, w->crc)) {
       s_want1 = *w;
@@ -804,6 +837,13 @@ static bool finished(uint32_t now, console_fetch_t r, console_arrival_t *out) {
     s_retry_at = now + RETRY_MS;
     return false;
   }
+  if (got == GET_BUNDLES) {
+    s_bundles = r == CONSOLE_FETCH_DONE && console_bundles_valid();
+    if (s_bundles) s_bundles_tries = 0;
+    s_bundles_at = now + RETRY_MS;
+    DPRINTF("sync: %s\n", s_bundles ? "the bundles' list updated" : "no bundles, single files");
+    return false;
+  }
   if (r == CONSOLE_FETCH_FAILED) {
     fail(now, got == GET_CATALOG ? "the catalogue" : got == GET_TUNES ? "the tunes' list" : "a list");
     s_letter = -1;
@@ -849,6 +889,16 @@ static void next_download(uint32_t now) {
     if (console_net_fetch("console/NEW.IDX", dest, 0, 0)) {
       s_new_tries--;
       s_get = GET_NEW;
+      return;
+    }
+  }
+  if (s_bundles_on && s_bundles_tries > 0 && s_state == SYNC_DONE &&
+      (int32_t)(now - s_bundles_at) >= 0) {
+    char dest[CONSOLE_PATH_MAX];
+    path_of("BUNDLES.IDX", dest);
+    if (console_net_fetch("console/BUNDLES.IDX", dest, 0, 0)) {
+      s_bundles_tries--;
+      s_get = GET_BUNDLES;
       return;
     }
   }
@@ -913,6 +963,9 @@ bool console_sync_poll(uint32_t now, console_arrival_t *out) {
     s_new_checked = true;
     s_new_tries = console_new_valid() ? 0 : NEW_TRIES;
     s_retry_at = now;
+    s_bundles = console_bundles_valid() ? 1 : -1;
+    s_bundles_tries = s_bundles > 0 ? 0 : NEW_TRIES;
+    s_bundles_at = now;
   }
   if (s_get == GET_NONE) next_download(now);
   /* The second slot: its file reported when this poll has not reported one
@@ -941,14 +994,38 @@ void console_sync_wants(const console_want_t *wants, int n) {
   memcpy(s_wants, wants, (size_t)s_nwants * sizeof *wants);
 }
 
+bool console_sync_bundles_on(void) { return s_bundles_on; }
+
+void console_sync_set_bundles(bool on) {
+  s_bundles_on = on;
+  DPRINTF("sync: downloads in %s\n", on ? "bundles" : "single files");
+  settings_put_bool(aconfig_getContext(), ACONFIG_PARAM_BUNDLES, on);
+  settings_save(aconfig_getContext(), true);
+}
+
+int console_sync_bundles(void) { return s_bundles_on ? s_bundles : 0; }
+
+void console_sync_remove_bundle(const char *path) {
+  char full[CONSOLE_PATH_MAX];
+  path_of(path, full);
+  if (f_unlink(full) == FR_OK) memset(s_present, 0, sizeof s_present);
+}
+
+/* A bundle is dropped by its own name only, not with the disks of a preview
+ * left ("DISK/"). */
+static bool to_drop(const console_want_t *w, const char *prefix) {
+  return console_bundle_is(w->path) ? strcmp(w->path, prefix) == 0
+                                    : strncmp(w->path, prefix, strlen(prefix)) == 0;
+}
+
 void console_sync_drop(const char *prefix) {
   /* Asked once a download: it stops when its answer begins. */
-  if (s_get == GET_WANT && !s_dropped && strncmp(s_want.path, prefix, strlen(prefix)) == 0) {
+  if (s_get == GET_WANT && !s_dropped && to_drop(&s_want, prefix)) {
     DPRINTF("sync: dropping %s\n", s_want.path);
     s_dropped = true;
     console_net_cancel();
   }
-  if (s_get1 && !s_dropped1 && strncmp(s_want1.path, prefix, strlen(prefix)) == 0) {
+  if (s_get1 && !s_dropped1 && to_drop(&s_want1, prefix)) {
     DPRINTF("sync: dropping %s\n", s_want1.path);
     s_dropped1 = true;
     console_net_cancel_on(1);
