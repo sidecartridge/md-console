@@ -1005,10 +1005,12 @@ void console_sync_set_bundles(bool on) {
 
 int console_sync_bundles(void) { return s_bundles_on ? s_bundles : 0; }
 
-void console_sync_remove_bundle(const char *path) {
+bool console_sync_remove_bundle(const char *path) {
   char full[CONSOLE_PATH_MAX];
   path_of(path, full);
-  if (f_unlink(full) == FR_OK) memset(s_present, 0, sizeof s_present);
+  FRESULT r = f_unlink(full);
+  if (r == FR_OK) memset(s_present, 0, sizeof s_present);
+  return r == FR_OK || r == FR_NO_FILE || r == FR_NO_PATH;
 }
 
 /* A bundle is dropped by its own name only, not with the disks of a preview

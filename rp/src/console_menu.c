@@ -2173,7 +2173,10 @@ static void background_queue(console_want_t *w, int *n, uint32_t now) {
   for (int i = 0; i < s_bg.nq; i++) {
     console_want_t *e = &s_bg_queue[i];
     if (console_sync_have(e, false)) {
-      if (console_bundle_is(e->path)) bundle_whole(console_bundle_index(e->path));
+      if (console_bundle_is(e->path)) {
+        console_bundle_arrived(e->path, e->crc);
+        bundle_whole(console_bundle_index(e->path));
+      }
       continue;
     }
     if (console_sync_failed(e->path, now)) {
@@ -2234,7 +2237,7 @@ static bool bundle_step(void) {
   bool there = console_bundles_entry(s_bg.bundle, &b);
   if (there && s_bg.shard == 0) {
     s_bg.here = console_bundle_files_in(&b);
-    if (s_bg.here == b.files) {
+    if (console_bundle_whole(&b, s_bg.here)) {
       bundle_whole(s_bg.bundle++);
       return true;
     }
@@ -2243,13 +2246,12 @@ static bool bundle_step(void) {
     s_bg.here += console_bundle_files_alone(&b, (unsigned)s_bg.shard++);
     return true;
   }
-  if (there && 2u * s_bg.here < b.files) {
+  if (there && 2u * s_bg.here < b.files && console_sync_remove_bundle(b.path)) {
     console_want_t *x = &s_bg_queue[s_bg.nq++];
     snprintf(x->path, sizeof x->path, "%s", b.path);
     x->size = b.size;
     x->crc = b.crc;
     x->absent = true;
-    console_sync_remove_bundle(b.path);
   }
   s_bg.bundle++;
   s_bg.shard = 0;

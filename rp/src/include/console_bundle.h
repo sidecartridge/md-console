@@ -30,10 +30,15 @@ bool console_bundles_valid(void);
 /* Its k-th entry; false when there is no such bundle. */
 bool console_bundles_entry(int k, console_bundle_t *out);
 
-/* How many of its files the card's own bundle has: all of them (b->files)
- * means every file the lists name there is in it, since those a newer
- * catalogue replaced are not counted. */
+/* How many files the card's own bundle has, but for those a newer catalogue
+ * replaced. They may be files of games that have left the catalogue. */
 unsigned console_bundle_files_in(const console_bundle_t *b);
+/* True when the card's bundle is the listed one, with all its `files` (the
+ * count above): every file the lists name there is in it. */
+bool console_bundle_whole(const console_bundle_t *b, unsigned files);
+/* It has just arrived whole, with that CRC-32, which its header keeps from
+ * now on. Not kept (a power cut): its files are then looked for one by one. */
+void console_bundle_arrived(const char *path, uint32_t crc);
 /* And how many are files of their own in the k-th folder it covers. */
 unsigned console_bundle_files_alone(const console_bundle_t *b, unsigned k);
 

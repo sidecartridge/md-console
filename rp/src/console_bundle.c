@@ -126,40 +126,53 @@ static int kind_of(const char *ext) {
 
 /* ---- A bundle on the card ---- */
 
-static bool __attribute__((noinline)) open_bundle(FIL *f, const char *path, BYTE mode, unsigned *files) {
+/* 1 and open, 0 when there is none (or it is not one), -1 when the card failed. */
+static int __attribute__((noinline)) open_bundle(FIL *f, const char *path, BYTE mode, unsigned *files) {
   char full[CONSOLE_PATH_MAX];
   uint8_t h[HEADER];
   UINT got = 0;
   console_content_file_path(path, full);
-  if (f_open(f, full, mode) != FR_OK) return false;
-  if (f_read(f, h, sizeof h, &got) != FR_OK || got != sizeof h || memcmp(h, "MDCB", 4) != 0 ||
-      le16(h + 4) != 1) {
+  FRESULT r = f_open(f, full, mode);
+  if (r != FR_OK) return r == FR_NO_FILE || r == FR_NO_PATH ? 0 : -1;
+  r = f_read(f, h, sizeof h, &got);
+  if (r != FR_OK || got != sizeof h || memcmp(h, "MDCB", 4) != 0 || le16(h + 4) != 1) {
     f_close(f);
-    return false;
+    return r == FR_OK ? 0 : -1;
   }
   *files = le16(h + 6);
-  return true;
+  return 1;
+}
+
+/* An entry of the directory that can be used. A set is read at a launch, when
+ * the unpacker's memory is the launch image's: a packed one is not there. */
+static bool usable(const uint8_t e[ENTRY]) {
+  return e[17] == STORED || (e[17] == DEFLATED && strcmp(k_kind[e[16]], "SET") != 0);
 }
 
 /* A file's entry in its bundle, the bundle left open: its place in the
- * directory, or -1 (and closed) when it is not in it. */
+ * directory; closed, NOT_IN when it is not in it, FAILED when the card did. */
+#define NOT_IN -1
+#define FAILED -2
 static int find(FIL *f, BYTE mode, const char *dir, uint32_t id, const char *ext, uint8_t e[ENTRY]) {
   int kind = kind_of(ext);
   char path[24];
   unsigned lo = 0, hi;
   UINT got = 0;
-  if (kind < 0) return -1; /* a disk */
+  if (kind < 0) return NOT_IN; /* a disk */
   snprintf(path, sizeof path, "%s/%02X/" NAME, dir, first_shard(dir, (unsigned)(id >> 24)));
-  if (!open_bundle(f, path, mode, &hi)) return -1;
+  int r = open_bundle(f, path, mode, &hi);
+  if (r <= 0) return r < 0 ? FAILED : NOT_IN;
+  r = NOT_IN;
   while (lo < hi) { /* sorted by id, then kind */
     unsigned mid = (lo + hi) / 2;
-    if (f_lseek(f, HEADER + (FSIZE_t)mid * ENTRY) != FR_OK || f_read(f, e, ENTRY, &got) != FR_OK ||
-        got != ENTRY) {
+    if (f_lseek(f, HEADER + (FSIZE_t)mid * ENTRY) != FR_OK || f_read(f, e, ENTRY, &got) != FR_OK) {
+      r = FAILED;
       break;
     }
+    if (got != ENTRY) break;
     uint32_t at = le32(e);
     if (at == id && e[16] == kind) {
-      if (e[17] == DROPPED) break;
+      if (!usable(e)) break;
       return (int)mid;
     }
     if (at < id || (at == id && e[16] < kind)) {
@@ -169,7 +182,7 @@ static int find(FIL *f, BYTE mode, const char *dir, uint32_t id, const char *ext
     }
   }
   f_close(f);
-  return -1;
+  return r;
 }
 
 typedef struct {
@@ -253,7 +266,7 @@ int console_bundle_drop(const char *dir, uint32_t id, const char *ext, uint32_t 
   FIL f;
   UINT put = 0;
   int k = find(&f, FA_READ | FA_WRITE, dir, id, ext, e);
-  if (k < 0) return 0;
+  if (k < 0) return k == FAILED ? -1 : 0;
   int r = 0;
   if (le32(e + 12) != crc) {
     e[17] = DROPPED;
@@ -267,7 +280,7 @@ int console_bundle_drop(const char *dir, uint32_t id, const char *ext, uint32_t 
 }
 
 bool console_bundle_list(const char *path, console_bundle_list_t *l) {
-  return open_bundle(&l->f, path, FA_READ, &l->left);
+  return open_bundle(&l->f, path, FA_READ, &l->left) > 0;
 }
 
 bool console_bundle_next(console_bundle_list_t *l, uint32_t *id, const char **ext) {
@@ -275,7 +288,7 @@ bool console_bundle_next(console_bundle_list_t *l, uint32_t *id, const char **ex
   UINT got = 0;
   while (l->left > 0 && f_read(&l->f, e, sizeof e, &got) == FR_OK && got == sizeof e) {
     l->left--;
-    if (e[17] == DROPPED || e[16] >= 5) continue;
+    if (e[16] >= 5 || !usable(e)) continue;
     *id = le32(e);
     *ext = k_kind[e[16]];
     return true;
@@ -292,6 +305,32 @@ unsigned console_bundle_files_in(const console_bundle_t *b) {
   if (!console_bundle_list(b->path, &l)) return 0;
   while (console_bundle_next(&l, &id, &ext)) n++;
   return n;
+}
+
+/* The header's last word is 0 in a published bundle; on the card, its own
+ * CRC-32 once it has arrived. */
+#define ARRIVED_AS 12u
+
+void console_bundle_arrived(const char *path, uint32_t crc) {
+  FIL f;
+  unsigned files;
+  UINT put;
+  uint8_t c[4] = {(uint8_t)crc, (uint8_t)(crc >> 8), (uint8_t)(crc >> 16), (uint8_t)(crc >> 24)};
+  if (open_bundle(&f, path, FA_READ | FA_WRITE, &files) <= 0) return;
+  if (f_lseek(&f, ARRIVED_AS) == FR_OK) f_write(&f, c, sizeof c, &put);
+  f_close(&f);
+}
+
+bool console_bundle_whole(const console_bundle_t *b, unsigned files) {
+  FIL f;
+  unsigned n;
+  UINT got = 0;
+  uint8_t c[4];
+  if (files != b->files || open_bundle(&f, b->path, FA_READ, &n) <= 0) return false;
+  bool ok = f_lseek(&f, ARRIVED_AS) == FR_OK && f_read(&f, c, sizeof c, &got) == FR_OK &&
+            got == sizeof c && le32(c) == b->crc;
+  f_close(&f);
+  return ok;
 }
 
 unsigned console_bundle_files_alone(const console_bundle_t *b, unsigned k) {

@@ -43,6 +43,9 @@
 
 /* ---- The interrupt's state; the main loop writes only what is marked. */
 static console_ym_t s_ym;
+_Static_assert(CART_INFLATE_OFFSET >= CART_NEW_LIST_OFFSET + CART_NEW_LIST_SIZE &&
+                   CART_NEW_LIST_OFFSET >= CART_RECENCY_OFFSET + CART_RECENCY_SIZE,
+               "the RP's areas in the window do not overlap");
 _Static_assert(CART_APP_SCRATCH_END <= CART_FRAMEBUFFER_OFFSET,
                "the RP's scratch in APP_FREE runs into the framebuffer");
 /* The queue lives in the cartridge window's free arena (cart_shared.h). */

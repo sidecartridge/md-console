@@ -113,7 +113,7 @@ void console_sync_set_bundles(bool on);
  * setting, or a host without bundles); -1: not known yet. */
 int console_sync_bundles(void);
 /* A bundle on the card deleted, for a newer one to come. */
-void console_sync_remove_bundle(const char *path);
+bool console_sync_remove_bundle(const char *path);
 
 /* The card's free space, in megabytes; false until it is known. */
 bool console_sync_free_mb(uint32_t *mb);

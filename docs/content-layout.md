@@ -247,7 +247,8 @@ same files give the same bundle.
 On the card, md-console keeps each bundle as it is, as `BUNDLE.BND` in the first folder of those it covers
 (`GAME/51/BUNDLE.BND`, `MENU/A0/BUNDLE.BND`, `DISK/00/BUNDLE.BND`), and unpacks a file when it is shown. A file of its
 own comes before the bundle's. When a newer catalogue replaces a file, its method in the card's bundle becomes 255:
-not there. So a bundle's own CRC-32 is checked when it arrives and never after; each file's is the one to trust.
+not there. So a bundle's own CRC-32 is checked when it arrives and never after; each file's is the one to trust. It is
+kept as the last four bytes of the card's header, to tell whether the card's bundle is the one the list names.
 
 Bundles are for filling a card. md-console fetches one when the card has fewer than half of its files, and otherwise the
 missing files on their own, as after an update that changed a few.

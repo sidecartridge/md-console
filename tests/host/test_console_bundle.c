@@ -189,6 +189,56 @@ static void a_newer_one(void) {
   while (console_bundle_next(&l, &id, &ext)) CHECK(id != g.id || strcmp(ext, "PIC") != 0);
 }
 
+/* What makes the card's bundle the listed one: its CRC-32, kept when it
+ * arrived, and none of its files replaced since. */
+static void the_listed_one(void) {
+  s_root = "card";
+  console_bundle_t b, other;
+  console_game_t g;
+  CHECK(console_bundles_entry(0x52, &b));
+  unsigned n = console_bundle_files_in(&b);
+  CHECK_EQ(n, b.files);
+  CHECK(!console_bundle_whole(&b, n)); /* not known to have arrived */
+  console_bundle_arrived(b.path, b.crc);
+  CHECK(console_bundle_whole(&b, n));
+  other = b; /* a newer list: as many files, not the same ones */
+  other.crc ^= 1;
+  CHECK(!console_bundle_whole(&other, n));
+  int k = 0;
+  do CHECK(console_index_record('G', (unsigned)k++, &g));
+  while (g.id >> 24 != 0x52 && k < 40);
+  same("GAME", g.id, "PIC", g.crc[CONSOLE_CRC_PIC], 32048); /* the header alone changed */
+  CHECK_EQ(console_bundle_drop("GAME", g.id, "PIC", 1), 1);
+  CHECK(!console_bundle_whole(&b, console_bundle_files_in(&b)));
+}
+
+/* A set is read when the unpacker's memory is another's: never a packed one. */
+static void a_packed_set(void) {
+  s_root = "card";
+  console_game_t g;
+  console_set_t set;
+  char path[300];
+  CHECK(console_index_record('G', 1, &g));
+  CHECK(console_set_load(g.set_id, &set));
+  console_content_file_path("DISK/00/BUNDLE.BND", path);
+  FIL f;
+  UINT got;
+  uint8_t e[20];
+  CHECK_EQ(f_open(&f, path, FA_READ | FA_WRITE), FR_OK);
+  for (unsigned at = 16;; at += 20) {
+    f_lseek(&f, at);
+    if (f_read(&f, e, sizeof e, &got) != FR_OK || got != sizeof e) break;
+    if ((e[0] | e[1] << 8 | e[2] << 16 | (uint32_t)e[3] << 24) != g.set_id) continue;
+    e[17] = 1;
+    f_lseek(&f, at + 17);
+    f_write(&f, e + 17, 1, &got);
+    break;
+  }
+  f_close(&f);
+  CHECK(!console_bundle_has("DISK", g.set_id, "SET"));
+  CHECK(!console_set_load(g.set_id, &set));
+}
+
 /* ---- The unpacker ---- */
 
 typedef struct {
@@ -260,6 +310,10 @@ static void the_unpacker(void) {
     io_t io = {.in = def, .left = 200, .out = got, .most = 5000};
     console_inflate(m, in, out, &io, 5000);
   }
+  /* A copy from before the first byte: refused, not the window's old bytes. */
+  static const uint8_t before[] = {0x03, 0x02, 0x00, 0x00};
+  io_t io = {.in = before, .left = sizeof before, .out = got, .most = 3};
+  CHECK(!console_inflate(m, in, out, &io, 3));
   free(m);
 }
 
@@ -269,5 +323,7 @@ int main(void) {
   the_list();
   every_file();
   a_newer_one();
+  the_listed_one();
+  a_packed_set();
   TEST_END();
 }
