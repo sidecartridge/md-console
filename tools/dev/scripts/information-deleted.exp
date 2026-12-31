@@ -1,0 +1,10 @@
+# The information screen (F3) counts the files, whatever the card's own mark
+# says: the sample marked whole (WALKED.BIN, its catalogue's serial) with its
+# GAME folder deleted. Run it with --md-option wifi=off on such a card.
+expect hello menu: new ST session
+sleep 1
+key f3
+expect open menu: information
+expect figures info: 1840 of 2130 games, 8253416 of 18733566 bytes, .*
+sleep 1
+shot figures

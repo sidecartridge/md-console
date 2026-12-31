@@ -134,6 +134,8 @@ target_sources(${PROJECT_NAME} PRIVATE
         floppy.c
         console_floppy.c
         console_content.c
+        console_count.c
+        console_info.c
         console_draw.c
         crc32.c
         console_cache.c

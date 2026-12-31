@@ -398,6 +398,13 @@ console_net_state_t console_net_state(void) { return s_state; }
 
 const char *console_net_status(void) { return s_status; }
 
+const char *console_net_ssid(void) { return s_ssid; }
+const char *console_net_host(void) { return s_host; }
+void console_net_address(char *out, unsigned size) {
+  ip_addr_t ip = network_getCurrentIp();
+  snprintf(out, size, "%s", ipaddr_ntoa(&ip));
+}
+
 bool console_net_fetch(const char *path, const char *dest, uint32_t size,
                        uint32_t crc) {
   return console_net_fetch_on(0, path, dest, size, crc);

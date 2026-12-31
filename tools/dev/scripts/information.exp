@@ -1,0 +1,38 @@
+# The information screen (F3) on the sample: what is on the card counted, the
+# music's key working in it, back with Esc, F3 and fire, the same game in
+# focus. Run it with --md-option wifi=off --sd build/sample.
+expect hello menu: new ST session
+sleep 1
+key right
+expect two menu: RIGHT at A 2
+sleep 1
+key f3
+expect open menu: information
+sleep 1
+shot counting
+expect figures info: [0-9]+ of [0-9]+ games, [0-9]+ of [0-9]+ bytes, .*
+sleep 1
+shot figures
+key f1
+expect off sound: music off
+sleep 1
+shot music-off
+key f1
+key right
+key esc
+expect hero menu: hero .*
+expect closed menu: information closed
+sleep 1
+shot back
+key right
+expect three menu: RIGHT at A 3
+key f3
+expect again menu: information
+key f3
+expect closed2 menu: information closed
+key f3
+expect again2 menu: information
+key space
+expect closed3 menu: information closed
+key esc
+expect ask menu: ESC, leave for Booster.*

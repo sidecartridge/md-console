@@ -30,6 +30,7 @@ typedef enum {
 #define CONSOLE_SCAN_FIRE 0x39u
 #define CONSOLE_SCAN_MUSIC 0x3Bu  /* F1: the music off and on */
 #define CONSOLE_SCAN_RANDOM 0x3Cu /* F2: a random game of the catalogue */
+#define CONSOLE_SCAN_INFO 0x3Du   /* F3: the information screen */
 #define CONSOLE_SCAN_ESC 0x01u    /* Esc: back to Booster (in the search: close) */
 #define CONSOLE_SCAN_TAB 0x0Fu    /* Tab: the quick search */
 #define CONSOLE_SCAN_RETURN 0x1Cu /* Return: the search's match */

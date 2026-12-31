@@ -62,6 +62,7 @@ under the games shows a hint about the controls.
 | **Fire / Space** | Open the game's page. |
 | **[TAB]** | Search by title: type part of it, pick a match with Up / Down and Fire. |
 | **[F2]** | A random game from the whole catalogue. |
+| **[F3]** | Information: what is on the card, what is still to download, and the settings. **[Esc]** goes back. |
 | **[F1]** | Music on or off. The choice is kept for the next power-on. |
 | **[ESC]** | Leave for Booster, after asking for confirmation. |
 

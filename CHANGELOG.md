@@ -4,6 +4,9 @@
 
 - New `!` row, before `0`: the 100 newest homebrew games, newest first, each with the day
   it was added.
+- New information screen, on F3: how much of the catalogue is on the card and how much is
+  still to download, what is arriving now (or why nothing is), your network, card, Atari
+  and settings.
 - Search opens the game you picked. While the catalogue was being updated it could open
   the game before it in the list.
 - The game on the screen stays there when its letter's list is updated, and each letter
@@ -13,6 +16,8 @@
   could keep its old list.
 - A search typed while the titles are being prepared finds its games once they are ready.
   Before, it stayed on "No game found." until another key was pressed.
+- The background download fetches every page of small pictures. Before, it skipped a page
+  when the first of its eight games had no picture, until you browsed there.
 
 ---
 

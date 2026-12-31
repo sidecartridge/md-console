@@ -1,0 +1,23 @@
+# The information screen (F3) while a card fills from the host: the lists, then
+# the games counted, files named as they arrive, the figures growing. Run it
+# with --realtime on an empty card (the published host).
+expect hello menu: new ST session
+sleep 0.5
+key f3
+expect open menu: information
+shot lists
+expect current sync: the catalogue is up to date.*
+sleep 1
+shot counting
+expect figures info: [0-9]+ of [0-9]+ games, [0-9]+ of [0-9]+ bytes, .*
+sleep 2
+shot figures
+sleep 45
+shot later
+key esc
+expect closed menu: information closed
+key right
+expect two menu: RIGHT at A 2
+expect hero menu: hero .*
+sleep 1
+shot back

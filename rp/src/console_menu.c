@@ -20,7 +20,9 @@
 #include "aconfig.h"
 #include "cart_shared.h"
 #include "console_content.h"
+#include "console_count.h"
 #include "console_draw.h"
+#include "console_info.h"
 #include "console_input.h"
 #include "console_intro.h"
 #include "console_logo.h"
@@ -157,16 +159,17 @@ static uint32_t s_fires;
 
 static console_game_t s_shown; /* the game in the hero */
 static bool s_has_shown;
-/* One memory area, two uses: browsing holds the hero's rows and the tiles,
- * the preview the whole picture (it shows no tiles). Entering the preview
- * empties the tile slots; leaving it reloads the hero. */
+/* One memory area, three uses: browsing holds the hero's rows and the tiles,
+ * the preview the whole picture (it shows no tiles), the information screen
+ * its counter's tables. Entering either empties the tile slots; leaving it
+ * reloads the hero. */
 static union {
   struct {
     uint8_t hero[HERO_ROWS * CONSOLE_PIC_ROW_BYTES];
     tile_slot_t tiles[TILE_CACHE];
     uint8_t strip[HERO_STRIP_ROWS * CONSOLE_PIC_ROW_BYTES]; /* the search's matches */
   } browse;
-  uint8_t picture[CONSOLE_PIC_H * CONSOLE_PIC_ROW_BYTES];
+  uint8_t picture[CONSOLE_PIC_H * CONSOLE_PIC_ROW_BYTES]; /* or the information's counter's */
 } s_mem;
 #define s_hero s_mem.browse.hero
 #define s_tiles s_mem.browse.tiles
@@ -188,7 +191,8 @@ static uint32_t s_tick;
  * the one shown, and the disks' state (a stand-in until downloads exist: the
  * disks "arrive" over two seconds each, so the action bar's states show). */
 /* MODE_LAUNCH: the launch screen, over the preview's picture. */
-typedef enum { MODE_BROWSE, MODE_PREVIEW, MODE_LAUNCH, MODE_SEARCH } menu_mode_t;
+/* MODE_INFO: the information screen (console_info.c). */
+typedef enum { MODE_BROWSE, MODE_PREVIEW, MODE_LAUNCH, MODE_SEARCH, MODE_INFO } menu_mode_t;
 static menu_mode_t s_mode = MODE_BROWSE;
 #define SHOTS_MAX 3
 static const char *s_shot_kind[SHOTS_MAX];
@@ -726,6 +730,7 @@ static void act_launch(const console_action_t *a) {
 
 static void search_act(const console_action_t *a, uint32_t now);
 static void back_to_booster(void);
+static void close_info(void);
 
 void console_menu_close_files(void) {
   console_launch_prepare_cancel();
@@ -747,6 +752,10 @@ static void act(const console_action_t *a, uint32_t now) {
   }
   if (s_mode == MODE_SEARCH) {
     search_act(a, now);
+    return;
+  }
+  if (s_mode == MODE_INFO) {
+    if (a->button == CONSOLE_FIRE) close_info();
     return;
   }
   if (s_mode == MODE_LAUNCH) {
@@ -1132,6 +1141,28 @@ static void back_to_booster(void) {
   st_session_return_to_booster();
 }
 
+/* ---- The information screen (F3): console_info.c ---- */
+
+static void open_info(void) {
+  s_mode = MODE_INFO;
+  s_swap = SWAP_NONE;
+  s_has_shown = false; /* the hero's memory and the tiles' are the counter's */
+  set_palette(k_grey, &k_grey_roles);
+  cut_palette();
+  console_info_open(&s_mem, sizeof s_mem);
+  console_sound_effect(CONSOLE_SND_OPEN, 0);
+  DPRINTF("menu: information\n");
+}
+
+static void close_info(void) {
+  console_info_close();
+  s_mode = MODE_BROWSE;
+  forget_tiles();
+  change_picture(SWAP_HERO, 0);
+  console_sound_effect(CONSOLE_SND_BACK, 0);
+  DPRINTF("menu: information closed\n");
+}
+
 static void read_controls(uint32_t now) {
   ikbd_key_event_t k;
   while (ikbd_pop_key(&k)) {
@@ -1146,6 +1177,14 @@ static void read_controls(uint32_t now) {
     if (s_mode == MODE_SEARCH && search_owns(k.scancode)) {
       if (k.is_press) search_key(k.scancode, now);
       continue; /* the arrows go on to the list, below */
+    }
+    if (s_mode == MODE_INFO && (k.scancode == CONSOLE_SCAN_ESC || k.scancode == CONSOLE_SCAN_INFO)) {
+      if (k.is_press) close_info();
+      continue;
+    }
+    if (k.scancode == CONSOLE_SCAN_INFO) {
+      if (k.is_press && s_mode == MODE_BROWSE && !s_confirm) open_info();
+      continue;
     }
     if (k.scancode == CONSOLE_SCAN_TAB) {
       if (k.is_press && s_mode == MODE_BROWSE) open_search();
@@ -1633,6 +1672,7 @@ static const char *const k_hints[] = {
     "F2: a random game from the whole catalogue.",
     "TAB: find a game by typing part of its name.",
     "F1: music on or off. Esc: back to Booster.",
+    "F3: what is on the card and still to download.",
 };
 #define HINTS ((uint32_t)(sizeof k_hints / sizeof *k_hints))
 #define HINT_NEW 11 /* the '!' row's: only when there is one */
@@ -2003,6 +2043,7 @@ static struct {
   bool checked;     /* that file asked of the card */
   bool through;     /* the cursor has gone round: the lap ends with the queue */
   int walked, total; /* games walked this lap, and the catalogue's */
+  int page;         /* the last tile page looked for, from 1 (0: none) */
   int nq;           /* missing files found ahead, offered in order */
   ahead_t game;
 } s_bg;
@@ -2131,9 +2172,9 @@ static void background_wants(console_want_t *w, int *n, uint32_t now) {
   while (s_bg.file < BG_FILES) {
     int f = k_bg_files[s_bg.file];
     console_want_t x;
-    /* A tile page once, with the first of its games the walk meets. */
-    bool page_first = s_bg.k % (int)CONSOLE_TILES_A_PAGE == 0;
-    if ((f == AHEAD_TIL && !page_first) || !ahead_file(&s_bg.game, f, &x)) {
+    /* A tile page once, with the first of its games that has a tile. */
+    int page = s_bg.li * MAX_LETTER_GAMES + s_bg.k / (int)CONSOLE_TILES_A_PAGE + 1;
+    if ((f == AHEAD_TIL && page == s_bg.page) || !ahead_file(&s_bg.game, f, &x)) {
       s_bg.file++;
       s_bg.checked = false;
       continue;
@@ -2142,6 +2183,7 @@ static void background_wants(console_want_t *w, int *n, uint32_t now) {
      * now on), and the cursor goes on to the next. */
     s_bg.file++;
     s_bg.checked = false;
+    if (f == AHEAD_TIL) s_bg.page = page;
     if (console_sync_failed(x.path, now)) {
       s_bg.missed = true;
       return;
@@ -2179,7 +2221,7 @@ static int wants(console_want_t *w, uint32_t now) {
     game_path(path, "GAME", s_shown.id, "PIC");
     want(w, &n, path, PIC_FILE_BYTES, s_shown.crc[CONSOLE_CRC_PIC]);
   }
-  for (int d = 0; d < TILE_CACHE * 2; d++) { /* the focus outward */
+  for (int d = 0; s_mode != MODE_INFO && d < TILE_CACHE * 2; d++) { /* the focus outward */
     int k = s_focus + (d & 1 ? -(d + 1) / 2 : d / 2);
     for (int i = 0; i < TILE_CACHE; i++) {
       tile_slot_t *t = &s_tiles[i];
@@ -2225,6 +2267,7 @@ static void follow(uint32_t id) {
 /* A file that arrived: the tile or the picture it belongs to, again. */
 static void arrived(const console_arrival_t *a, uint32_t now) {
   if (a->letter < 0) console_sound_arrived(a->path);
+  if (a->letter < 0 && s_mode == MODE_INFO) console_count_arrived(a->path);
   if (a->letter < 0 && strcmp(a->path, "NEW.IDX") == 0) s_new_arrived = true;
   if (a->letter >= 0) {
     int li = a->letter;
@@ -2287,6 +2330,7 @@ static void arrived(const console_arrival_t *a, uint32_t now) {
     }
     return;
   }
+  if (s_mode == MODE_INFO) return; /* the tiles' memory is the counter's */
   for (int i = 0; i < TILE_CACHE; i++) {
     tile_slot_t *t = &s_tiles[i];
     if (!t->loaded || !t->missing) continue;
@@ -2377,6 +2421,17 @@ static void fetch_lists(uint32_t now) {
 #endif
 }
 
+static void info_frame(uint32_t now) {
+  console_info_menu_t m = {.walk_done = s_bg.done, .walk_missed = s_bg.missed,
+                           .prefetch = s_prefetch};
+  for (int i = 0; i < CONSOLE_LETTERS; i++) {
+    if (s_counts[i] < 0) continue;
+    m.lists++;
+    m.games += (uint32_t)s_counts[i];
+  }
+  console_info_frame(&m, now, s_ground, 5, 2);
+}
+
 void console_menu_frame(void) {
   uint32_t now = now_ms();
   fetch_lists(now);
@@ -2410,6 +2465,11 @@ void console_menu_frame(void) {
       console_sound_effect(CONSOLE_SND_READY, 0);
     }
     draw_preview(now);
+    publish();
+    return;
+  }
+  if (s_mode == MODE_INFO) {
+    info_frame(now);
     publish();
     return;
   }
