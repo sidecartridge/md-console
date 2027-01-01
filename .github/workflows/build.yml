@@ -34,6 +34,9 @@ jobs:
           sudo DEBIAN_FRONTEND=noninteractive apt update
           sudo DEBIAN_FRONTEND=noninteractive apt install -y cmake build-essential
 
+    - name: Get FatFs for the host tests
+      run: git submodule update --init fatfs-sdk
+
     # The firmware's pure logic, on the host, in seconds (tests/host/Makefile):
     # a failing check fails the pull request before the firmware is built.
     - name: Host tests

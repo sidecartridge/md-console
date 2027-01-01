@@ -1,4 +1,5 @@
-# The hidden settings (Shift+F10): bundles to single files and back, from the
+# The hidden settings (Shift+F10): bundles to single files and back, the card's
+# folders searched and remembered again, from the
 # keyboard, closed with Esc and with Shift+F10; F10 alone does nothing. Run it
 # with --md-option wifi=off --sd build/sample.
 expect hello menu: new ST session
@@ -17,6 +18,18 @@ shot single
 key 0x30
 key left
 expect bundles sync: downloads in bundles
+key down
+key right
+expect searched menu: card folders searched
+sleep 1
+shot folders
+key left
+expect remembered menu: card folders remembered
+key up
+key right
+expect single2 sync: downloads in single files
+key left
+expect bundles2 sync: downloads in bundles
 key esc
 expect closed menu: settings closed
 combo lshift 0x44

@@ -30,6 +30,7 @@ static const SettingsConfigEntry defaultEntries[] = {
     {ACONFIG_PARAM_DRIVES_FLOPPY_DRIVE_A_9, SETTINGS_TYPE_STRING, ""},
     {ACONFIG_PARAM_DRIVES_FLOPPY_DRIVE_A_10, SETTINGS_TYPE_STRING, ""},
     {ACONFIG_PARAM_BUNDLES, SETTINGS_TYPE_BOOL, "true"},
+    {ACONFIG_PARAM_FOLDERS, SETTINGS_TYPE_BOOL, "true"},
 };
 
 // Create a global context for our settings

@@ -134,6 +134,7 @@ target_sources(${PROJECT_NAME} PRIVATE
         floppy.c
         console_floppy.c
         console_content.c
+        card_folders.c
         console_bundle.c
         console_inflate.c
         console_count.c
@@ -333,6 +334,9 @@ target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--gc-sections")
 # FatFs's sector reads and writes go through sdcard.c's counters
 # (sdcardTraffic), so fatfs-sdk stays untouched.
 target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--wrap=disk_read" "-Wl,--wrap=disk_write")
+# The content's folders are found once and remembered (card_folders.c).
+target_link_options(${PROJECT_NAME} PRIVATE "-Wl,--wrap=f_open" "-Wl,--wrap=f_stat"
+    "-Wl,--wrap=f_rename")
 
 # build_id.h and build_id.c (RELEASE_BUILD_ID and the release_build_id symbol,
 # the git commit) are regenerated on every build; see build_id.cmake. They are
