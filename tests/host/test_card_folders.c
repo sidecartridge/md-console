@@ -35,12 +35,13 @@ static uint8_t *s_card[2];
 static int s_in;
 static bool s_changed;
 static bool s_dead; /* reads fail */
-static unsigned s_reads;
+static unsigned s_reads, s_tries;
 
 DSTATUS disk_status(BYTE d) { (void)d; return s_changed ? STA_NOINIT : 0; }
 DSTATUS disk_initialize(BYTE d) { (void)d; s_changed = false; return 0; }
 DRESULT disk_read(BYTE d, BYTE *to, LBA_t s, UINT n) {
   (void)d;
+  s_tries++;
   if (s_dead) return RES_NOTRDY;
   s_reads++;
   memcpy(to, s_card[s_in] + (size_t)s * 512, (size_t)n * 512);
@@ -133,14 +134,19 @@ int main(void) {
   FIL f;
   FILINFO fi;
 
-  /* The same answers, a tenth of the reads once the folders are known. */
+  /* The same answers, a fifth of the reads at most once the folders are known,
+   * and fewer already while they are being found; off, as many as ever. */
   fill(0, FM_FAT32, 0, 1, "a");
   card_folders_set(false);
   unsigned before = look_at_all("a");
   card_folders_set(true);
-  look_at_all("a");
+  unsigned first = look_at_all("a");
   unsigned after = look_at_all("a");
+  CHECK(first < before);
   CHECK(after * 5 < before);
+  card_folders_set(false);
+  CHECK_EQ(look_at_all("a"), before);
+  card_folders_set(true);
   CHECK_EQ(s_vol.cdir, 0);
 
   /* A folder made by a download: not there, then there; the file's old name
@@ -149,6 +155,7 @@ int main(void) {
   CHECK_EQ(__wrap_f_open(&f, "/console/MENU/5A/5A000000.MNU", FA_READ), FR_NO_PATH);
   CHECK_EQ(__wrap_f_stat("/console/MENU/5A/5A000000.MNU", &fi), FR_NO_PATH);
   CHECK_EQ(__wrap_f_rename("/console/tmp.download", "/console/MENU/5A/5A000000.MNU"), FR_NO_PATH);
+  CHECK_EQ(__wrap_f_rename("/console/none", "/console/MENU/5A/5A000000.MNU"), FR_NO_FILE);
   CHECK_EQ(f_mkdir("/console/MENU/5A"), FR_OK);
   CHECK_EQ(__wrap_f_rename("/console/tmp.download", "/console/MENU/5A/5A000000.MNU"), FR_OK);
   IS("/console/MENU/5A/5A000000.MNU", "new");
@@ -203,6 +210,19 @@ int main(void) {
   CHECK_EQ(__wrap_f_rename("/console/tmp.download", "/console/GAME/35/35000001.PIC"), FR_OK);
   IS("/console/GAME/35/35000001.PIC", "x");
   CHECK_EQ(__real_f_stat("/35000001.PIC", &fi), FR_NO_FILE);
+  /* The same, its new name taken: the file goes back where it was. */
+  put("/console/tmp.download", "y");
+  insert(1);
+  CHECK_EQ(__wrap_f_rename("/console/tmp.download", "/console/GAME/35/35000001.PIC"), FR_EXIST);
+  IS("/console/tmp.download", "y");
+  IS("/console/GAME/35/35000001.PIC", "x");
+  CHECK_EQ(__real_f_stat("/35000001.PIC", &fi), FR_NO_FILE);
+  /* A file made in a call that mounts: in its folder, not in the root. */
+  insert(1);
+  CHECK_EQ(__wrap_f_open(&f, "/console/GAME/35/35000002.PIC", FA_WRITE | FA_CREATE_NEW), FR_OK);
+  CHECK_EQ(f_close(&f), FR_OK);
+  CHECK_EQ(__real_f_stat("/35000002.PIC", &fi), FR_NO_FILE);
+  CHECK_EQ(__wrap_f_stat("/console/GAME/35/35000002.PIC", &fi), FR_OK);
   look_at_all("b");
 
   /* A card that fails, and answers again with its folders elsewhere, no mount
@@ -210,6 +230,12 @@ int main(void) {
   s_dead = true;
   s_vol.winsect = (LBA_t)0 - 1;
   CHECK_EQ(__wrap_f_stat("/console/GAME/36/36000000.PIC", &fi), FR_DISK_ERR);
+  s_tries = 0; /* and one that goes on failing is asked once a call */
+  CHECK_EQ(__wrap_f_stat("/console/GAME/36/36000000.PIC", &fi), FR_DISK_ERR);
+  memset(&f, 0x55, sizeof f);
+  CHECK_EQ(__wrap_f_open(&f, "/console/GAME/36/36000000.PIC", FA_READ), FR_DISK_ERR);
+  CHECK(f.obj.fs == NULL);
+  CHECK_EQ(s_tries, 2);
   s_dead = false;
   CHECK_EQ(__real_f_rename("/console/GAME/36", "/console/GAME/old"), FR_OK);
   CHECK_EQ(f_mkdir("/console/GAME/36"), FR_OK);

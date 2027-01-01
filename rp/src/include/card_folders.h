@@ -7,7 +7,7 @@
  * through here (the link's --wrap): the first use of a folder finds it, the
  * next ones start in it. Only what was found is remembered, never that
  * something is missing, and all of it is forgotten when FatFs mounts again or
- * the card fails. (The app deletes no folder; a card pulled out does not answer
+ * a call into a folder fails. (The app deletes no folder; a card pulled out does not answer
  * again until the RP restarts.)
  */
 #ifndef CARD_FOLDERS_H
@@ -15,7 +15,8 @@
 
 #include <stdbool.h>
 
-/* On by default; off, every open walks from the root, as before. */
+/* On by default; off, every open walks from the root, as before. The menu sets
+ * it from the app's settings: a launch, which has no menu, keeps it on. */
 void card_folders_set(bool on);
 
 #endif /* CARD_FOLDERS_H */

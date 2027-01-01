@@ -433,7 +433,7 @@ static void draw_settings(void) {
                      : there < 0 ? "Not known yet if the server has them."
                                  : "The server has none: single files.",
                      x0 + 8, y0 + 33, s_quiet);
-  console_draw_small("Folders on the card", x0 + 8, y0 + 47, s_settings_low ? 15 : s_quiet);
+  console_draw_small("Card folders", x0 + 8, y0 + 47, s_settings_low ? 15 : s_quiet);
   console_draw_small(s_folders_on ? "< remembered >" : "< searched >", x0 + 122, y0 + 47,
                      s_settings_low ? 15 : s_quiet);
   console_draw_small(s_folders_on ? "Found once: faster browsing." : "At each file, as before.", x0 + 8,

@@ -68,8 +68,9 @@ static bool place(const char *path, place_t *p) {
 static bool mounted(void) { return s_fs && s_fs->fs_type != 0 && s_fs->id == s_id; }
 
 /* The folder's start, found the long way when it is not known: true to go in,
- * false for the whole path, or *r set when the folder is not on the card. Its
- * own frame: gone before the file is opened. */
+ * false for the whole path, or *r set when that would say the same: no such
+ * folder, or the card does not answer (asked once, not twice: it can take
+ * seconds). Its own frame: gone before the file is opened. */
 static bool __attribute__((noinline)) known(const place_t *p, const char *path, FRESULT *r) {
   char folder[FOLDER_MAX];
   DIR d;
@@ -81,7 +82,7 @@ static bool __attribute__((noinline)) known(const place_t *p, const char *path, 
   folder[n] = '\0';
   FRESULT found = f_opendir(&d, folder);
   if (found != FR_OK) {
-    if (found == FR_NO_PATH) *r = found; /* what the whole path would say */
+    if (found == FR_NO_PATH || found == FR_DISK_ERR || found == FR_NOT_READY) *r = found;
     return false;
   }
   FATFS *fs = d.obj.fs;
@@ -121,6 +122,7 @@ FRESULT __wrap_f_open(FIL *fp, const TCHAR *path, BYTE mode) {
     if (leave(r)) return r;
     if (r == FR_OK) f_close(fp);
   } else if (r != FR_OK) {
+    fp->obj.fs = NULL; /* as FatFs leaves one not opened */
     return r;
   }
   return __real_f_open(fp, path, mode);
@@ -146,10 +148,14 @@ FRESULT __wrap_f_rename(const TCHAR *from, const TCHAR *to) {
     enter(&p);
     r = __real_f_rename(from, p.name);
     if (leave(r)) return r;
-    if (r == FR_OK) return __real_f_rename(p.name, to); /* it went to the root */
-  } else if (r != FR_OK) {
+    if (r == FR_OK) { /* it went to the root: on to its place, else back */
+      r = __real_f_rename(p.name, to);
+      if (r != FR_OK) __real_f_rename(p.name, from);
+      return r;
+    }
+  } else if (r == FR_DISK_ERR || r == FR_NOT_READY) {
     return r;
-  }
+  } /* no such folder: FatFs looks at the old name first */
   return __real_f_rename(from, to);
 }
 
