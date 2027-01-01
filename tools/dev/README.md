@@ -230,6 +230,11 @@ input override for 300 ms (`short`: the RP restarts) or `SELECT_LONG_RESET` + 1 
 needs `--force`: it is a factory reset that erases the global settings, and Booster then clears
 every app's settings). `select release` clears an override left behind.
 
+`quiet` stops the whole app, not only its use of the card: the picture freezes and the keys, the
+sound and SELECT do nothing, and resetting the ST does not bring it back. It lasts until
+`quiet --resume`, a restart of the RP or a power cycle, so use it just before a flash, never to
+leave a board with somebody. `postmortem` and `gdb` ask for it and lift it themselves when they end.
+
 `crash` prints the watchdog reason and scratch registers of the last reboot without stopping the
 RP, with code addresses resolved to source lines by `addr2line`. This firmware leaves nothing in
 the scratch registers today.
