@@ -131,7 +131,28 @@ static void ring(void) {
   CHECK_EQ(words[CART_YM_RING_SIZE / 2 - 1], 0x01FF);
 }
 
+/* 50 frames a second whatever the display's rate. */
+static unsigned frames_in(console_pace_t *p, uint32_t *now, uint32_t vbl_us, unsigned vbls) {
+  unsigned played = 0;
+  for (unsigned i = 0; i < vbls; i++) {
+    *now += vbl_us;
+    if (!console_pace_hold(p, *now - *now % 2000)) played++; /* seen by a 2 ms timer */
+  }
+  return played;
+}
+static void pace(void) {
+  console_pace_t p = {0};
+  uint32_t now = 0xFFF00000u; /* across the clock's wrap */
+  CHECK_EQ(frames_in(&p, &now, 20000, 500), 500);
+  CHECK_EQ(frames_in(&p, &now, 19968, 500), 500); /* an ST's 50.05 Hz */
+  frames_in(&p, &now, 16667, 100);                /* the display changes */
+  CHECK_EQ(frames_in(&p, &now, 16667, 600), 500);
+  frames_in(&p, &now, 20000, 100);
+  CHECK_EQ(frames_in(&p, &now, 20000, 500), 500);
+}
+
 int main(void) {
+  pace();
   silence();
   tune_through();
   fade();

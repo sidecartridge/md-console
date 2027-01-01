@@ -43,7 +43,8 @@ uint8_t st_session_machine(void);
 uint16_t st_session_tos_version(void);
 
 /* TOS's country from the last hello (the ROM header's os_conf >> 1: 0 USA,
- * 1 Germany, 2 France, 3 UK, 7 Swiss French, 8 Swiss German...). */
+ * 1 Germany, 2 France, 3 UK, 7 Swiss French, 8 Swiss German...; on a
+ * Falcon the _AKP cookie's keyboard, numbered the same). */
 uint8_t st_session_country(void);
 
 /* What the ST reported having after the last hello (CART_ST_FEATURE_*:

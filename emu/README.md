@@ -20,6 +20,8 @@ mkdir -p emu/tos emu/sd
 ln -s "$HOME/mister_wkspc/TOS/TOS v1.62 (1990)(Atari Corp)(STE)(UK)[a].img" emu/tos/tos162uk.img
 ln -s "$HOME/mister_wkspc/TOS/tos104uk.img" emu/tos/tos104uk.img   # the plain ST (TOS 1.62 is STE-only)
 ln -s "$HOME/mister_wkspc/TOS/TOS v2.06 (1991)(Atari Corp)(Mega-STE)(US).img" emu/tos/tos206us.img  # the Mega STE
+ln -s "$HOME/mister_wkspc/TOS/"*"v3.06"*"(UK)"*.img emu/tos/tos306uk.img   # the TT
+ln -s "$HOME/mister_wkspc/TOS/"*"v4.04"*.img emu/tos/tos404.img            # the Falcon
 ```
 
 `emu/tos/` and `emu/sd/` (the emulated card) are not committed. The fork and its build go to

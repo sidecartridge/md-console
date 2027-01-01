@@ -311,8 +311,11 @@ top of the script: `expect` a firmware log line, `key`, `hold`, `combo` (keys pr
 `debug` for Hatari's debugger. `key` presses and releases in one
 event: in fast-forward a host-timed hold is seconds of the ST's time, and ESC to GEM needs the
 release within 200 ms. Machines: `ste` (TOS 1.62, the default), `st` (TOS 1.04), `megaste`
-(TOS 2.06); the paths default to the repository's and the environment overrides them (`HATARI`,
-`TOS_STE`, `TOS_ST`, `TOS_MSTE`, `RUNS`).
+(TOS 2.06), `tt` (TOS 3.06), `falcon` (TOS 4.04), these two with 4 MB and `--monitor rgb|vga|tv|mono`
+(a TT: `vga` or `mono`); look at their screenshots, since a script reads only the log and passes on a
+garbled screen. `--cold-boot` runs TOS's memory test, `--layout de` sets the keyboard in the NVRAM
+(`keyboard-de.exp`, a Falcon). The paths default to the repository's and the environment overrides them (`HATARI`,
+`TOS_STE`, `TOS_ST`, `TOS_MSTE`, `TOS_TT`, `TOS_FALCON`, `RUNS`).
 
 `--realtime` runs the emulation at the ST's own speed. The RP's clock in EmuMD is the
 emulation's, so in fast-forward a `sleep` of the script is many seconds of the firmware's time:
@@ -323,7 +326,8 @@ country), `sound.exp` (`--sound`, with `--trace psg_write` for Hatari's log of t
 `music-key.exp` (`--sound`: F1 off, a cold reset keeps it, F1 on), `builtin-tune.exp` (`--sound
 --realtime`, a copy of the sample without `console/MUSIC`), `sound-reset.exp` (`--sound
 --realtime`: a warm reset, the tune plays on), `walkthrough.exp` (`--realtime --record`: a walk
-through B and T and their previews, to watch), `missing-letter.exp` (a copy without
+through B and T and their previews, to watch), `music-pace.exp` (`--realtime`, a card whose tunes
+have 500 frames, 10 s each; EmuMD's VGA runs at 50 Hz too, so it does not show the 60 Hz case), `missing-letter.exp` (a copy without
 `console/INDEX/Q.IDX`). Against the published host: `fetch-list.exp` and `download-led.exp` (a copy
 of the sample without `console/INDEX/Q.IDX`: Q's index fetched over EmuMD's Wi-Fi, the LED
 blinking), `fetch-disk.exp` (a disk downloaded while the menu is browsed: a copy of the sample with

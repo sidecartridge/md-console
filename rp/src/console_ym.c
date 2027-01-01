@@ -112,6 +112,21 @@ void console_ym_fade_to(console_ym_t *ym, int target) {
                                                    : target;
 }
 
+bool console_pace_hold(console_pace_t *p, uint32_t now_us) {
+  if (!p->started) {
+    *p = (console_pace_t){.from_us = now_us, .started = true};
+    return false;
+  }
+  if (++p->vbls == CONSOLE_PACE_VBLS) { /* 1 s at 50 Hz, 0.83 s at 60 */
+    p->fast = now_us - p->from_us < CONSOLE_PACE_VBLS * 18333u;
+    p->from_us = now_us;
+    p->vbls = 0;
+  }
+  if (!p->fast || ++p->turn < 6) return false;
+  p->turn = 0;
+  return true;
+}
+
 void console_ym_vbl(console_ym_t *ym, const uint8_t *tune,
                     uint8_t regs[CONSOLE_YM_REGS]) {
   memset(regs, 0, CONSOLE_YM_REGS);

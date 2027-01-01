@@ -3,7 +3,7 @@
 ; License: GPL v3
 ;
 ; After a launch the RP serves this image instead of the menu's. It is the
-; Drives Emulator's floppy (floppy.s and inc/, copied unchanged from
+; Drives Emulator's floppy (floppy.s and inc/, copied from
 ; md-drives-emulator v1.2.2, the build the collection's verdicts were made
 ; with) behind this header, which replaces its main.s: no setup screen, no
 ; GEMDRIVE, ACSI, RTC or pool fix, as the collection's tests ran it. The ST
@@ -39,6 +39,8 @@ LAUNCH_PRE_RESET_WAIT equ $FFFFF    ; a couple of seconds at 8 MHz (userfw.s)
 ; From inc/sidecart_functions.s (which floppy.s includes for its command
 ; senders; this header sends no commands).
 _p_cookies              equ $5a0        ; pointer to the system Cookie-Jar
+_sysbase                equ $4f2        ; the running TOS's header, its version at +2
+TOS_COOKIES             equ $0106       ; the first TOS that sets _p_cookies
 COOKIE_JAR_MEGASTE      equ $00010010   ; Mega STE computer
 MEGASTE_SPEED_CACHE_REG equ $FFFF8E21   ; Mega STE: bit 0 the cache, bit 1 16 MHz
 
@@ -76,9 +78,12 @@ pre_auto:
     megaste_hand_back
     rts
 
-; The Drives Emulator's main.s, unchanged: on a Mega STE, the speed and cache
+; The Drives Emulator's main.s: on a Mega STE, the speed and cache
 ; register's setting kept in the word on the stack, then 8 MHz.
 megaste_take:
+    move.l _sysbase.w, a0           ; before TOS 1.06 _p_cookies may hold
+    cmp.w #TOS_COOKIES, 2(a0)       ; an old program's address
+    bcs.s .megaste_take_done
     move.l _p_cookies.w, d0
     beq.s .megaste_take_done
     move.l d0, a0

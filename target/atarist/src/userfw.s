@@ -486,7 +486,10 @@ MFP_GPIP4_BIT         equ 6          ; IERB / IMRB bit of the ACIA interrupt
 ; os_conf, for the keyboard's layout), then the machine; on the hello the
 ; RP writes CMD_NOP to the sentinel and starts its session over. Windows and
 ; the machine byte: see cart_shared.h and st_session.h.
-P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, 0 on TOS 1.0x
+OS_CONF_ALL           equ 127         ; os_conf's country on TOS 4.0x: all of them
+P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, from TOS 1.06 on
+SYSBASE               equ $4F2        ; _sysbase: the running TOS's header, its version at +2
+TOS_COOKIES           equ $0106       ; the first TOS that sets _p_cookies
 RESET_VECTOR_HI       equ $4          ; high word of the reset PC: $00FC on a 192 KB TOS
 TOS_ROM_192K          equ $FC0000     ; TOS header (version word at +2), 192 KB TOS
 TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
@@ -538,30 +541,39 @@ userfw:
     lea     ST_TOS_LO_WINDOW, a0
     tst.b   (a0, d0.w)
     lsr.w   #1, d2
-    andi.w  #$00FF, d2                    ; the country, e.g. 1 Germany, 3 UK
-    lea     ST_COUNTRY_WINDOW, a0
-    tst.b   (a0, d2.w)
+    andi.w  #$007F, d2                    ; the country, e.g. 1 Germany, 3 UK
     moveq   #0, d0                        ; no cookie jar: an ST
+    movea.l SYSBASE.w, a0                 ; before TOS 1.06 P_COOKIES may hold
+    cmpi.w  #TOS_COOKIES, 2(a0)           ; an old program's address
+    bcs.s   .hello_send
     move.l  P_COOKIES.w, d1
     beq.s   .hello_send
     movea.l d1, a0
 .hello_cookie:
     move.l  (a0)+, d1
-    beq.s   .hello_send                   ; end of the jar, no _MCH: an ST
+    beq.s   .hello_send                   ; the jar's end; no _MCH in it: an ST
+    move.l  (a0)+, d3
     cmpi.l  #'_MCH', d1
-    beq.s   .hello_mch
-    addq.w  #4, a0
-    bra.s   .hello_cookie
-.hello_mch:
-    move.l  (a0), d1                      ; $000F00mm: F family, mm $10 on a Mega STE
-    move.l  d1, d0
+    bne.s   .hello_akp
+    move.l  d3, d0                        ; $000F00mm: F family, mm $10 on a Mega STE
     swap    d0
     lsl.w   #4, d0                        ; family in bits 7..4
-    lsr.w   #4, d1
-    andi.w  #$000F, d1                    ; model in bits 3..0
-    or.w    d1, d0
+    lsr.w   #4, d3
+    andi.w  #$000F, d3                    ; model in bits 3..0
+    or.w    d3, d0
     andi.w  #$00FF, d0
+    bra.s   .hello_cookie
+.hello_akp:
+    cmpi.w  #OS_CONF_ALL, d2              ; a Falcon's TOS is for every country:
+    bne.s   .hello_cookie                 ; its keyboard is in _AKP's low byte
+    cmpi.l  #'_AKP', d1
+    bne.s   .hello_cookie
+    moveq   #0, d2
+    move.b  d3, d2
+    bra.s   .hello_cookie
 .hello_send:
+    lea     ST_COUNTRY_WINDOW, a0
+    tst.b   (a0, d2.w)
     lea     ST_HELLO_WINDOW, a0
     tst.b   (a0, d0.w)
     move.w  d0, UFW_MACHINE
@@ -572,10 +584,11 @@ userfw:
     addq.l  #2, sp
     move.l  d0, UFW_PHYSBASE_SAVE    ; saved screen base lives in RAM now
 
-    ; The display at 50 Hz on every machine: everything is paced by the
+    ; The display at 50 Hz: everything is paced by the
     ; VBL, and at 60 Hz (a US TOS) a frame's copy does not fit in one VBL
     ; and the music, a frame of registers a VBL, plays 20% fast. Bit 1 of
-    ; SYNC_MODE is 50 Hz; the rest of the byte is kept.
+    ; SYNC_MODE is 50 Hz; the rest of the byte is kept. A VGA monitor (a TT,
+    ; a Falcon) may stay at 60: the RP holds one frame of music in six.
     moveq   #0, d0
     move.b  SYNC_MODE.w, d0
     move.w  d0, UFW_SYNC_SAVE

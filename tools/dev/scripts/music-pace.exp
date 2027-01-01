@@ -1,0 +1,11 @@
+# The music's tempo: run it with --realtime on a card whose only tunes have
+# 500 frames, 10 s from each line to the next but the first. EmuMD's VGA
+# monitor runs at 50 Hz as well, so the 60 Hz correction shows on the device
+# only.
+expect first sound: tune [0-9]+, .*
+sleep 1
+expect second sound: tune [0-9]+, .*
+sleep 1
+expect third sound: tune [0-9]+, .*
+sleep 1
+expect fourth sound: tune [0-9]+, .*
