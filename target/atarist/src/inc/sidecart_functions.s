@@ -2,6 +2,8 @@
 
 ; constants
 _p_cookies                              equ $5a0    ; pointer to the system Cookie-Jar
+_sysbase                                equ $4f2    ; pointer to the running TOS's header, its version at +2
+TOS_COOKIES                             equ $0106   ; the first TOS that sets _p_cookies
 
 COOKIE_JAR_MEGASTE                      equ $00010010 ; Mega STE computer
 SHARED_VARIABLE_SHARED_FUNCTIONS_SIZE   equ 16      ; Size of the shared variables for the shared functions
@@ -28,6 +30,9 @@ COMMAND_SYNC_USE_DSKBUF                 equ 0       ; Use different disk buffers
 ; Outputs:
 ;   d0.l contains the hardware type as stored in the shared variable SHARED_VARIABLE_HARDWARE_TYPE
 detect_hw:
+	move.l _sysbase.w,a0        ; Before TOS 1.06 _p_cookies may hold an old program's address
+	cmp.w #TOS_COOKIES,2(a0)
+	bcs.s _old_hardware
 	move.l _p_cookies.w,d0      ; Check the cookie-jar to know what type of machine we are running on
 	beq _old_hardware           ; No cookie-jar, so it's a TOS <= 1.04
 	movea.l d0,a0               ; Get the address of the cookie-jar

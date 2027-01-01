@@ -12,6 +12,8 @@
 - The menu works on a TT and a Falcon with a colour or VGA monitor. Before, the TT's picture
   was garbled and the Falcon left for the desktop. Checked in an emulator so far. Many ST
   games do not run on these machines.
+- On TOS 1.00 to 1.04, what another program left in memory can no longer make the app stop or
+  take the computer for another model after a reset.
 - Search opens the game you picked. While the catalogue was being updated it could open
   the game before it in the list.
 - The game on the screen stays there when its letter's list is updated, and each letter

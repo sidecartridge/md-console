@@ -487,7 +487,9 @@ MFP_GPIP4_BIT         equ 6          ; IERB / IMRB bit of the ACIA interrupt
 ; RP writes CMD_NOP to the sentinel and starts its session over. Windows and
 ; the machine byte: see cart_shared.h and st_session.h.
 OS_CONF_ALL           equ 127         ; os_conf's country on TOS 4.0x: all of them
-P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, 0 on TOS 1.0x
+P_COOKIES             equ $5A0        ; _p_cookies: the cookie jar, from TOS 1.06 on
+SYSBASE               equ $4F2        ; _sysbase: the running TOS's header, its version at +2
+TOS_COOKIES           equ $0106       ; the first TOS that sets _p_cookies
 RESET_VECTOR_HI       equ $4          ; high word of the reset PC: $00FC on a 192 KB TOS
 TOS_ROM_192K          equ $FC0000     ; TOS header (version word at +2), 192 KB TOS
 TOS_ROM_256K          equ $E00000     ; TOS header, 256 KB TOS and later
@@ -541,6 +543,9 @@ userfw:
     lsr.w   #1, d2
     andi.w  #$007F, d2                    ; the country, e.g. 1 Germany, 3 UK
     moveq   #0, d0                        ; no cookie jar: an ST
+    movea.l SYSBASE.w, a0                 ; before TOS 1.06 P_COOKIES may hold
+    cmpi.w  #TOS_COOKIES, 2(a0)           ; an old program's address
+    bcs.s   .hello_send
     move.l  P_COOKIES.w, d1
     beq.s   .hello_send
     movea.l d1, a0

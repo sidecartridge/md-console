@@ -1,0 +1,12 @@
+# TOS 1.04 knows nothing of the cookie jar's pointer ($5A0). Left odd by an
+# old program, following it is an address error: the ST must still say hello
+# after a warm reset. Run it with --machine st.
+expect hello ST hello #1: machine 0x00, TOS 1.04
+expect menu menu: new ST session
+sleep 1
+debug w $5a0 0 0 $11 $11
+reset warm
+expect hello2 ST hello #2: machine 0x00, TOS 1.04
+expect menu2 menu: new ST session
+sleep 1
+shot after

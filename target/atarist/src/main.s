@@ -231,6 +231,9 @@ start_rom_code:
 ; mirroring md-sprites-demo's lowres_only branch.
 	suba.l a5, a5
 	moveq #0, d3				; the high word of _MCH; 0, an ST, without one
+	move.l _sysbase.w, a0		; TOS before 1.06 knows nothing of _p_cookies:
+	cmp.w #TOS_COOKIES, 2(a0)	; it may hold an old program's address
+	bcs.s .machine_known
 	move.l _p_cookies.w, d0
 	beq.s .machine_known
 	move.l d0, a0
