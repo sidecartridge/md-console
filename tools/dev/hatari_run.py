@@ -14,7 +14,8 @@ Hatari (tools/dev/build_hatari_fork.sh builds it into
 tools/dev/builds/emumd-cache); TOS_STE, TOS 1.62 (emu/tos/tos162uk.img), for
 every machine unless TOS_ST (emu/tos/tos104uk.img, if linked) is there for the
 ST and Mega ST, and TOS_MSTE (emu/tos/tos206us.img) for the Mega STE, which
-TOS 1.62 does not boot; RUNS, where run folders go (tools/dev/logs/runs,
+TOS 1.62 does not boot, TOS_TT (emu/tos/tos306uk.img) for the TT and
+TOS_FALCON (emu/tos/tos404.img) for the Falcon; RUNS, where run folders go (tools/dev/logs/runs,
 gitignored). Each run gets <RUNS>/<date>-<machine>[-name]/:
 
   command.txt  the Hatari command line
@@ -87,9 +88,12 @@ DEFAULTS = {"HATARI": HERE / "builds" / "emumd-cache" / "hatari-fork" / "build" 
             "TOS_STE": REPO / "emu" / "tos" / "tos162uk.img",
             "TOS_ST": REPO / "emu" / "tos" / "tos104uk.img",
             "TOS_MSTE": REPO / "emu" / "tos" / "tos206us.img",
+            "TOS_TT": REPO / "emu" / "tos" / "tos306uk.img",
+            "TOS_FALCON": REPO / "emu" / "tos" / "tos404.img",
             "RUNS": HERE / "logs" / "runs"}
 MACHINES = {"st": ("st", "TOS_ST"), "megast": ("megast", "TOS_ST"),
-            "ste": ("ste", "TOS_STE"), "megaste": ("megaste", "TOS_MSTE")}
+            "ste": ("ste", "TOS_STE"), "megaste": ("megaste", "TOS_MSTE"),
+            "tt": ("tt", "TOS_TT"), "falcon": ("falcon", "TOS_FALCON")}
 MDFW = HERE / "mdfw.sh"
 KEYS = {"space": 0x39, "return": 0x1C, "esc": 0x01, "backspace": 0x0E, "tab": 0x0F,
         "up": 0x48, "down": 0x50, "left": 0x4B, "right": 0x4D, "help": 0x62, "undo": 0x61,
@@ -249,7 +253,12 @@ def stage_debugger_script(script: Path, run_dir: Path) -> str:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--machine", default="ste", choices=sorted(MACHINES))
-    ap.add_argument("--memsize", type=int, default=1, help="ST RAM in MB; 0 is 512 KB")
+    ap.add_argument("--memsize", type=int, help="ST RAM in MB; 0 is 512 KB (default 1; 4 on a TT or a Falcon)")
+    ap.add_argument("--cold-boot", action="store_true",
+                    help="TOS's whole cold start, its memory test included (skipped otherwise)")
+    ap.add_argument("--layout", help="the keyboard in a TT's or a Falcon's NVRAM (de, fr, uk, ...)")
+    ap.add_argument("--monitor", choices=["rgb", "vga", "tv", "mono"],
+                    help="default rgb; vga on a TT, whose colour monitor it is")
     ap.add_argument("--sound", action="store_true", help="emulate sound output (to a dummy audio driver)")
     ap.add_argument("--record", action="store_true",
                     help="record the whole run, picture and sound, as run.avi in the run folder "
@@ -274,6 +283,7 @@ def main() -> int:
 
     cfg = load_cfg()
     machine, tos_key = MACHINES[args.machine]
+    memsize = args.memsize if args.memsize is not None else 4 if args.machine in ("tt", "falcon") else 1
     hatari = cfg.get("HATARI", "hatari")
     # TOS 1.62 everywhere unless the ST's own is given.
     tos = cfg.get(tos_key) or cfg.get("TOS_STE", "")
@@ -297,9 +307,9 @@ def main() -> int:
         sd.mkdir()
     # No GEMDOS drive, so the firmware's cartridge boots (emu/README.md); no
     # borders: the screenshots are the ST's 320x200 picture.
-    cmd = [hatari, "--machine", machine, "--tos", tos, "--memsize", str(args.memsize),
-           "--monitor", "rgb", "--sound", "44100" if args.sound else "off", "--confirm-quit", "false",
-           "--fast-forward", "no" if args.realtime else "yes", "--fast-boot", "on",
+    cmd = [hatari, "--machine", machine, "--tos", tos, "--memsize", str(memsize),
+           "--monitor", args.monitor or ("vga" if args.machine == "tt" else "rgb"), "--sound", "44100" if args.sound else "off", "--confirm-quit", "false",
+           "--fast-forward", "no" if args.realtime else "yes", "--fast-boot", "off" if args.cold_boot else "on",
            "--statusbar", "false", "--drive-led", "false", "--borders", "off",
            "--harddrive", "none", "--md-sd", str(sd),
            "--md-verbose", "off" if args.quiet_firmware else "on",
@@ -315,6 +325,8 @@ def main() -> int:
                 "--avi-file", str(run_dir / "run.avi")]
         if not any(st[0] == "video" for st in steps):
             cmd += ["--avirecord"]
+    if args.layout:
+        cmd += ["--layout", args.layout]
     for o in args.md_option:
         cmd += ["--md-option", o]
     if args.trace:

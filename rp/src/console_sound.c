@@ -63,6 +63,9 @@ static uint16_t s_last_report;
 static bool s_report_known;
 static bool s_push_due;          /* a VBL seen, its frame not sent yet */
 static uint32_t s_seen_us;       /* when */
+static console_pace_t s_pace;    /* a 60 Hz display: one frame in six held */
+static bool s_hold;              /* this VBL's */
+static uint8_t s_held[CONSOLE_YM_REGS]; /* the tune's last frame */
 static repeating_timer_t s_timer;
 volatile uint32_t consoleSoundVbls;      /* frames sent, over SWD */
 volatile uint32_t consoleSoundUnderruns; /* VBLs with the queue empty */
@@ -109,7 +112,8 @@ static bool __not_in_flash_func(sound_tick)(repeating_timer_t *timer) {
     s_hellos_seen = hellos;
     ym_ring_reset(ring());
     s_report_known = false;
-    s_push_due = false;
+    s_push_due = s_hold = false;
+    s_pace.started = false;
   }
   uint16_t report;
   if (!commemul_latest(CART_ROM3_WINDOW_MASK, CART_ROM3_AUDIO_SLICE_WINDOW,
@@ -123,6 +127,7 @@ static bool __not_in_flash_func(sound_tick)(repeating_timer_t *timer) {
     /* A VBL whose frame never went out (the ST's VBLs came faster than
      * the delay) sends it now, before this VBL's. */
     if (s_push_due) push_frame();
+    s_hold = console_pace_hold(&s_pace, now);
     s_push_due = true;
     s_seen_us = now;
   }
@@ -146,8 +151,10 @@ static void __not_in_flash_func(push_frame)(void) {
   /* Off and faded out: the music waits where it was. */
   if (s_music_on || s_ym.fade > 0) {
     uint32_t tail = s_tail;
-    if (tail != s_head) {
-      frame = s_queue[tail % QUEUE_FRAMES];
+    if (s_hold && tail != 0) {
+      frame = s_held;
+    } else if (tail != s_head) {
+      frame = memcpy(s_held, s_queue[tail % QUEUE_FRAMES], CONSOLE_YM_REGS);
       __dmb();
       s_tail = tail + 1;
     } else {
@@ -156,6 +163,7 @@ static void __not_in_flash_func(push_frame)(void) {
   }
   uint8_t regs[CONSOLE_YM_REGS];
   console_ym_vbl(&s_ym, frame, regs);
+  s_held[13] = CONSOLE_YM_NO_WRITE; /* a held frame does not restart the envelope */
   volatile uint16_t *r = ring();
   for (uint8_t i = 0; i < CONSOLE_YM_REGS; i++) {
     if (i == 13 && regs[13] == CONSOLE_YM_NO_WRITE) continue;

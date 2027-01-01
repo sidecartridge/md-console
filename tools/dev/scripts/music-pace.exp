@@ -1,0 +1,10 @@
+# A tune lasts as long whatever the display's rate (50 or 60 Hz). Run it with
+# --realtime on a card whose only tunes have 500 frames: 10 s from each line to
+# the next but the first (8.3 s: a 60 Hz display plays them too fast).
+expect first sound: tune [0-9]+, .*
+sleep 1
+expect second sound: tune [0-9]+, .*
+sleep 1
+expect third sound: tune [0-9]+, .*
+sleep 1
+expect fourth sound: tune [0-9]+, .*

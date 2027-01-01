@@ -1,0 +1,9 @@
+# A Falcon's TOS is for every country: its keyboard is read from the _AKP
+# cookie. Run it with --machine falcon --layout de: the key right of T is Z.
+expect hello ST hello #1: machine 0x30, TOS 4.04, country 1
+expect menu menu: new ST session
+sleep 1
+key 0x15
+expect z menu: key Z.*
+key 0x2C
+expect y menu: key Y.*

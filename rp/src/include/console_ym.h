@@ -8,6 +8,7 @@
 #ifndef CONSOLE_YM_H
 #define CONSOLE_YM_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define CONSOLE_YM_REGS 14        /* registers 0..13 a frame, as a tune stores them */
@@ -44,6 +45,18 @@ typedef struct {
 } console_ym_t;
 
 void console_ym_init(console_ym_t *ym);
+
+/* A tune has 50 frames a second and the ST plays one a VBL: with a 60 Hz
+ * display (a TT, a Falcon on a VGA monitor) one VBL in six holds the last
+ * frame. The rate is measured, over CONSOLE_PACE_VBLS at a time. */
+#define CONSOLE_PACE_VBLS 50
+typedef struct {
+  uint32_t from_us;
+  uint8_t vbls, turn;
+  bool started, fast;
+} console_pace_t;
+/* A VBL seen at `now_us`: true when it holds. */
+bool console_pace_hold(console_pace_t *p, uint32_t now_us);
 
 /* Start a menu sound, cutting off the one playing; `arg` is the letter's
  * place on the rail (0..26) for CONSOLE_SND_LETTER. */
