@@ -500,11 +500,13 @@ def quiet_card(elf: str | None = None) -> str | None:
               file=sys.stderr)
         return None
     quiet, ack = sym["consoleQuiet"][0], sym["consoleQuietAck"][0]
-    openocd(f"targets {CORES[0]}", f"mww 0x{quiet:08x} 1")
+    # The answer cleared first: one left from before would pass for this one's.
+    openocd(f"targets {CORES[0]}", f"mww 0x{ack:08x} 0", f"mww 0x{quiet:08x} 1")
     deadline = time.time() + 5.0
     while time.time() < deadline:
         if read_words([ack])[0] == 1:
-            print("the card is quiet")
+            print("the card is quiet; the whole app is stopped (menu, sound, SELECT) until "
+                  "`swd.py quiet --resume`, a restart of the RP or a power cycle")
             return elf
         time.sleep(0.1)
     raise SwdError("md-console did not leave the card alone within 5 s: the RP is not "
@@ -516,8 +518,9 @@ def unquiet_card(elf: str | None) -> None:
     if not elf:
         return
     sym = elf_symbols(elf, "consoleQuiet", "consoleQuietAck")
-    openocd(f"targets {CORES[0]}", f"mww 0x{sym['consoleQuietAck'][0]:08x} 0",
-            f"mww 0x{sym['consoleQuiet'][0]:08x} 0")
+    # The flag first: with it still set the app would answer again.
+    openocd(f"targets {CORES[0]}", f"mww 0x{sym['consoleQuiet'][0]:08x} 0",
+            f"mww 0x{sym['consoleQuietAck'][0]:08x} 0")
 
 
 def cmd_quiet(args: argparse.Namespace) -> int:
