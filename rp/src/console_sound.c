@@ -151,7 +151,7 @@ static void __not_in_flash_func(push_frame)(void) {
   /* Off and faded out: the music waits where it was. */
   if (s_music_on || s_ym.fade > 0) {
     uint32_t tail = s_tail;
-    if (s_hold && tail != 0) {
+    if (s_hold && tail != 0 && tail != s_head) {
       frame = s_held;
     } else if (tail != s_head) {
       frame = memcpy(s_held, s_queue[tail % QUEUE_FRAMES], CONSOLE_YM_REGS);

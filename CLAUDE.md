@@ -30,7 +30,7 @@ A template for building **sub-20-millisecond audiovisual Sidecartridge Multi-dev
 
 **You develop 100% on the RP2040 side — the framework does the heavy lifting:**
 - **Dual (page-flipped) framebuffer on the Atari ST side** — tear-free display, fully managed for you.
-- **Real 50 Hz**, locked to the ST's vertical blank. `userfw` sets the shifter's sync mode ($FFFF820A bit 1) to 50 Hz at start, so a 60 Hz US TOS runs at 50 too (there a frame's copy overran the 16.7 ms VBL and the music, a frame a VBL, played 20% fast), and gives TOS's value back on the way out to GEM (`UFW_SYNC_SAVE`).
+- **Real 50 Hz**, locked to the ST's vertical blank. `userfw` sets the shifter's sync mode ($FFFF820A bit 1) to 50 Hz at start, so a 60 Hz US TOS runs at 50 too (there a frame's copy overran the 16.7 ms VBL and the music, a frame a VBL, played 20% fast), and gives TOS's value back on the way out to GEM (`UFW_SYNC_SAVE`). A VGA monitor on a TT or a Falcon may stay at 60.
 - **~19 ms of compute every VBL** for your app to draw its frame.
 - **Chunked drawing on the RP2040** — you write one byte per pixel; the framework does the chunked → Atari ST planar conversion for you.
 - **~1 ms per VBL** for that chunky→planar conversion (split across both cores).

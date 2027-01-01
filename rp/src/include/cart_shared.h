@@ -329,8 +329,9 @@
  *   $FB8Dxx  VBL: the DMA sound chip plays byte xx * CART_AUDIO_DMA_POS_UNIT
  *            of its ring (audio.c)
  *   $FB8Exx  the ST's features (CART_ST_FEATURE_*), after the hello
- *   $FB90xx  TOS's country (the ROM header's os_conf >> 1); sent just before
- *            the hello (st_session.h) */
+ *   $FB90xx  TOS's country (the ROM header's os_conf >> 1, or on a Falcon the
+ *            _AKP cookie's keyboard); sent just before the hello
+ *            (st_session.h) */
 #define CART_ROM3_WINDOW_MASK        0xFF00u
 #define CART_ROM3_IKBD_COUNT_WINDOW  0x8300u
 #define CART_ROM3_BLIT_DONE_WINDOW   0x8400u

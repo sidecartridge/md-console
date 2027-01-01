@@ -584,10 +584,11 @@ userfw:
     addq.l  #2, sp
     move.l  d0, UFW_PHYSBASE_SAVE    ; saved screen base lives in RAM now
 
-    ; The display at 50 Hz on every machine: everything is paced by the
+    ; The display at 50 Hz: everything is paced by the
     ; VBL, and at 60 Hz (a US TOS) a frame's copy does not fit in one VBL
     ; and the music, a frame of registers a VBL, plays 20% fast. Bit 1 of
-    ; SYNC_MODE is 50 Hz; the rest of the byte is kept.
+    ; SYNC_MODE is 50 Hz; the rest of the byte is kept. A VGA monitor (a TT,
+    ; a Falcon) may stay at 60: the RP holds one frame of music in six.
     moveq   #0, d0
     move.b  SYNC_MODE.w, d0
     move.w  d0, UFW_SYNC_SAVE

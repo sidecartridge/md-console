@@ -285,12 +285,14 @@ start_rom_code:
 ; a 4bpp image landed on ST rows 0, 4, 8, 12, 16). Boot straight into
 ; the user firmware: userfw owns the VBL loop and runs the FBDRV_INLINE
 ; copy, which copies the cart FB to ST screen verbatim with the correct 4bpp planar interpretation.
+	move.l a5, d0
+	bne.s .own_mode
+	jmp USERFW					; its rts, on the way out to GEM, is TOS's
+.own_mode:
 	move.l a5, -(sp)
-	jsr USERFW					; returns on the way out to GEM
+	jsr USERFW
 	move.l (sp)+, d3
-	beq.s .mode_kept
 	set_rez d3
-.mode_kept:
 	rts
 
 .boot_vetoed:
