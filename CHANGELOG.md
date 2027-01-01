@@ -14,6 +14,8 @@
   TT only in an emulator. Many ST games do not run on these machines.
 - Finding a file on the card takes far fewer reads, which was the larger part of the menu's
   stutter when browsing and while the card fills.
+  This is for cards formatted as FAT32 or FAT16. On an exFAT card (the usual format above
+  32 GB) nothing changes yet: it still searches, and stutters more.
 - On TOS 1.00 to 1.04, what another program left in memory can no longer make the app stop or
   take the computer for another model after a reset.
 - Search opens the game you picked. While the catalogue was being updated it could open
