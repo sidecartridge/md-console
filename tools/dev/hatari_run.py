@@ -2,7 +2,7 @@
 """Run the firmware in Hatari with an emulated Multi-device (EmuMD), headless,
 scripted and logged, one folder per run.
 
-Usage: hatari_run.py [--machine st|ste|megast|megaste] [--memsize MB] [--sound] [--record]
+Usage: hatari_run.py [--machine st|ste|megast|megaste|tt|falcon] [--memsize MB] [--sound] [--record]
                      [--expect FILE] [--parse FILE] [--name NAME]
                      [--trace FLAGS] [--realtime] [--step-time S]
                      [--firmware FILE.mdfw] [--build] [--sd DIR] [--md-option KEY=VALUE]
@@ -250,6 +250,16 @@ def stage_debugger_script(script: Path, run_dir: Path) -> str:
     return str(staged)
 
 
+def cpu_fault(log: str) -> str | None:
+    """What fails a run whatever its script says: the script reads the firmware's log, and the RP goes
+    on when the ST's CPU has halted."""
+    if "Halt dialog invoked" in log:
+        return "the ST's CPU halted (a double bus error)"
+    if re.search(r"Bus Error writing at address \$1000000,", log):
+        return "TOS tested TT RAM that is not there (--addr24)"
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--machine", default="ste", choices=sorted(MACHINES))
@@ -325,6 +335,10 @@ def main() -> int:
                 "--avi-file", str(run_dir / "run.avi")]
         if not any(st[0] == "video" for st in steps):
             cmd += ["--avirecord"]
+    if args.machine == "tt":
+        # A TT has 32-bit addresses. With 24, address 0 shows again at $1000000:
+        # TOS takes it for TT RAM, its memory test writes there and the CPU halts.
+        cmd += ["--addr24", "off"]
     if args.layout:
         cmd += ["--layout", args.layout]
     for o in args.md_option:
@@ -463,6 +477,9 @@ def main() -> int:
             elif kind == "shot":
                 path = shot(step[1])
                 say(f"screenshot {path.name if path else '(none)'}")
+                if path is None:
+                    failure = f"shot {step[1]}: Hatari gave no screenshot"
+                    break
             elif kind == "sleep":
                 time.sleep(float(step[1]))
             elif kind == "video":
@@ -507,6 +524,9 @@ def main() -> int:
 
     if proc.poll() is None:
         failure = (failure + "; " if failure else "") + "Hatari still running"
+    fault = cpu_fault((run_dir / "hatari.out").read_text(errors="replace"))
+    if fault:
+        failure = fault + (f"; {failure}" if failure else "")
     wall = time.time() - start
     expected = [s[1] for s in steps if s[0] in ("expect", "quiet")]
     verdict = "FAIL" if failure else "PASS"
