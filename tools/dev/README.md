@@ -327,7 +327,7 @@ country), `sound.exp` (`--sound`, with `--trace psg_write` for Hatari's log of t
 --realtime`, a copy of the sample without `console/MUSIC`), `sound-reset.exp` (`--sound
 --realtime`: a warm reset, the tune plays on), `walkthrough.exp` (`--realtime --record`: a walk
 through B and T and their previews, to watch), `music-pace.exp` (`--realtime`, a card whose tunes
-have 500 frames: the same tempo on a 50 and a 60 Hz display), `missing-letter.exp` (a copy without
+have 500 frames, 10 s each; EmuMD's VGA runs at 50 Hz too, so it does not show the 60 Hz case), `missing-letter.exp` (a copy without
 `console/INDEX/Q.IDX`). Against the published host: `fetch-list.exp` and `download-led.exp` (a copy
 of the sample without `console/INDEX/Q.IDX`: Q's index fetched over EmuMD's Wi-Fi, the LED
 blinking), `fetch-disk.exp` (a disk downloaded while the menu is browsed: a copy of the sample with
