@@ -1140,7 +1140,7 @@ userfw:
 
     ; ESC detection: the RP-side IKBD demux writes
     ; CMD_BOOT_GEM into CMD_MAGIC_SENTINEL_ADDR on ESC press. CMD_RESET:
-    ; the RP is about to reboot into Booster. Any other
+    ; the RP is about to go to Booster, or to restart. Any other
     ; sentinel value (NOP, future commands) leaves the loop running.
     STUDY_POINT STUDY_POINT_IDLE
     move.l  CMD_MAGIC_SENTINEL_ADDR, d0

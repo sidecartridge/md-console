@@ -2,8 +2,7 @@
 # --md-option wifi=off): ESC asks "Leave for Booster?"; Esc again stays in
 # md-console; TAB opens nothing under the question, and an ST reset takes it
 # away; ESC then Return leaves: the ST is asked for a cold reset (CMD_RESET),
-# the app's own settings are saved (the first sector, 0x1e0000; never the
-# global ones, 0x1ff000), and the firmware jumps to Booster.
+# the app's own settings are saved (the first sector, 0x1e0000), and the firmware jumps to Booster.
 expect hello ST hello #1: machine
 expect session menu: new ST session
 sleep 1
