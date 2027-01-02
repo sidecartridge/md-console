@@ -114,7 +114,8 @@ to TOS's rate on exit.
 ### Exiting to Booster
 
 Press **[ESC]** in the menu and confirm. To start Booster at power-on instead, hold
-**`SELECT`** while you power on the Multi-device.
+**`SELECT`** while you power on the Multi-device, and let it go after two seconds. **Do not
+hold it for 10 seconds**: Booster takes that as a factory reset.
 
 ## Building
 
