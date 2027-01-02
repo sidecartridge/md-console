@@ -54,7 +54,7 @@ order, for S seconds (Ctrl-C ends it early), into OUT, one 16-bit sample per
 line in hex: the ROM3 window in the high byte ($82 an IKBD byte, $83 the ST's
 byte count at a VBL, $85 an ACIA overrun, $87 the input mode, $88 a hello;
 $01 a byte a host tool typed) and the value in the low byte. It reads the
-firmware's log (ikbdLog, 2048 samples, 2.4 s of a mouse moved flat out)
+firmware's log (ikbdLog, 1024 samples, 1.2 s of a mouse moved flat out)
 several times a second and says how many samples it missed. At the end it
 checks the recording on its own, without the decoder: the IKBD bytes between
 two counts must be what the ST says it read.

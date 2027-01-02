@@ -18,6 +18,7 @@
 #include <string.h>
 
 #include "aconfig.h"
+#include "card_folders.h"
 #include "cart_shared.h"
 #include "console_bundle.h"
 #include "console_content.h"
@@ -405,9 +406,17 @@ static void draw_confirm(void) {
 /* The hidden settings (Shift+F10 while browsing), named nowhere on screen or
  * in the user's documents: a window over the browsing screen. */
 static bool s_settings;
+static bool s_settings_low;       /* its second line: the card's folders */
+static bool s_folders_on = true;  /* ACONFIG_PARAM_FOLDERS */
+
+static void set_folders(bool on) {
+  s_folders_on = on;
+  card_folders_set(on);
+  DPRINTF("menu: card folders %s\n", on ? "remembered" : "searched");
+}
 
 static void draw_settings(void) {
-  const int w = 256, h = 62, x0 = (W - w) / 2, y0 = 50;
+  const int w = 256, h = 87, x0 = (W - w) / 2, y0 = 50;
   fb_fill_rect(x0, y0, w, h, s_ground);
   console_draw_dither(x0, y0, w, 1, s_quiet);
   console_draw_dither(x0, y0 + h - 1, w, 1, s_quiet);
@@ -416,14 +425,20 @@ static void draw_settings(void) {
   bool on = console_sync_bundles_on();
   int there = console_sync_bundles();
   console_draw_text("Settings", x0 + 8, y0 + 7, 1, 15, -1);
-  console_draw_small("Download games in", x0 + 8, y0 + 22, s_quiet);
-  console_draw_small(on ? "< bundles >" : "< single files >", x0 + 122, y0 + 22, 15);
+  console_draw_small("Download games in", x0 + 8, y0 + 22, s_settings_low ? s_quiet : 15);
+  console_draw_small(on ? "< bundles >" : "< single files >", x0 + 122, y0 + 22,
+                     s_settings_low ? s_quiet : 15);
   console_draw_small(!on         ? "Each file on its own, as before."
                      : there > 0 ? "The server has them."
                      : there < 0 ? "Not known yet if the server has them."
                                  : "The server has none: single files.",
                      x0 + 8, y0 + 33, s_quiet);
-  console_draw_small("Left or right: change. Esc: close.", x0 + 8, y0 + 48, s_quiet);
+  console_draw_small("Card folders", x0 + 8, y0 + 47, s_settings_low ? 15 : s_quiet);
+  console_draw_small(s_folders_on ? "< remembered >" : "< searched >", x0 + 122, y0 + 47,
+                     s_settings_low ? 15 : s_quiet);
+  console_draw_small(s_folders_on ? "Found once: faster browsing." : "At each file, as before.", x0 + 8,
+                     y0 + 58, s_quiet);
+  console_draw_small("Arrows: choose, change. Esc: close.", x0 + 8, y0 + 73, s_quiet);
 }
 
 static void publish(void) {
@@ -513,6 +528,8 @@ void console_menu_init(bool card) {
   s_prefetch = pf ? atoi(pf->value) : 3;
   if (s_prefetch < 0) s_prefetch = 0;
   if (s_prefetch > PREFETCH_MAX) s_prefetch = PREFETCH_MAX;
+  SettingsConfigEntry *cf = settings_find_entry(aconfig_getContext(), ACONFIG_PARAM_FOLDERS);
+  set_folders(!cf || strcmp(cf->value, "false") != 0);
   console_input_init(&s_input);
   /* The keyboard works in every mode; the stick in port 1, where games
    * expect it. Port 0 stays the mouse: read as a joystick, a mouse there
@@ -628,6 +645,7 @@ static void intro_frame(uint32_t now) {
 }
 
 void console_menu_restart(void) {
+  s_confirm = false; /* a question asked before the ST's reset */
   console_input_init(&s_input);
   ikbd_set_input_mode(IKBD_INPUT_MOUSE_JOY1);
   palette_set(s_pal_sent);
@@ -780,9 +798,19 @@ static void act(const console_action_t *a, uint32_t now) {
     return;
   }
   if (s_settings) {
-    if (a->button == CONSOLE_UP || a->button == CONSOLE_DOWN) return; /* one setting */
-    console_sync_set_bundles(!console_sync_bundles_on());
-    restart_background(); /* the rest comes the other way from now on */
+    if (a->button == CONSOLE_UP || a->button == CONSOLE_DOWN) {
+      s_settings_low = a->button == CONSOLE_DOWN;
+      console_sound_effect(CONSOLE_SND_MOVE, 0);
+      return;
+    }
+    if (s_settings_low) {
+      set_folders(!s_folders_on);
+      settings_put_bool(aconfig_getContext(), ACONFIG_PARAM_FOLDERS, s_folders_on);
+      settings_save(aconfig_getContext(), true);
+    } else {
+      console_sync_set_bundles(!console_sync_bundles_on());
+      restart_background(); /* the rest comes the other way from now on */
+    }
     console_sound_effect(CONSOLE_SND_MOVE, 0);
     return;
   }
@@ -1214,6 +1242,7 @@ static void read_controls(uint32_t now) {
         DPRINTF("menu: settings closed\n");
       } else if ((s_lshift || s_rshift) && s_mode == MODE_BROWSE && !s_confirm) {
         s_settings = true;
+        s_settings_low = false;
         console_sound_effect(CONSOLE_SND_OPEN, 0);
         DPRINTF("menu: settings\n");
       }
@@ -1221,7 +1250,8 @@ static void read_controls(uint32_t now) {
     }
     if (s_settings) { /* the arrows and fire only, to act() */
       if (k.scancode == CONSOLE_SCAN_FIRE || k.scancode == CONSOLE_SCAN_LEFT ||
-          k.scancode == CONSOLE_SCAN_RIGHT) {
+          k.scancode == CONSOLE_SCAN_RIGHT || k.scancode == CONSOLE_SCAN_UP ||
+          k.scancode == CONSOLE_SCAN_DOWN) {
         console_input_key(&s_input, k.scancode, k.is_press, now);
       }
       continue;
@@ -1244,7 +1274,7 @@ static void read_controls(uint32_t now) {
       continue;
     }
     if (k.scancode == CONSOLE_SCAN_TAB) {
-      if (k.is_press && s_mode == MODE_BROWSE) open_search();
+      if (k.is_press && s_mode == MODE_BROWSE && !s_confirm) open_search();
       continue;
     }
     if (s_confirm) { /* the question waits for its answer */

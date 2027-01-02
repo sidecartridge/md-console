@@ -127,7 +127,7 @@ static const ikbd_mode_def_t k_modes[IKBD_INPUT_MODES] = {
 /* Every sample the decoder saw, in order, for host tools to record the
  * stream (tools/dev/swd.py ikbd-log): a ring of IKBD_LOG_ENTRIES, and the
  * number of samples ever written to it. */
-#define IKBD_LOG_ENTRIES 2048u
+#define IKBD_LOG_ENTRIES 1024u
 volatile uint16_t ikbdLog[IKBD_LOG_ENTRIES];
 volatile uint32_t ikbdLogCount = 0;
 

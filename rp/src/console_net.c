@@ -37,9 +37,9 @@ static const uint8_t k_join_waits_s[] = {1, 5, 10, 20, 40, 60};
 /* The card writes a pass may spend on a download's body. After a frame
  * that was on time (the publish waited for the ST), whatever is left before
  * the acknowledgement 40 ms after the last one, once the pass's own work
- * (estimated, console_net_frame_work()) and a margin are kept for it: while
- * a download writes, the menu may drop to 25 frames a second, never lower,
- * and the downloads keep most of their speed. After a late frame, a fixed
+ * (estimated, console_net_frame_work()) and a margin are kept for it: these
+ * writes alone do not take the menu below 25 frames a second (the card's other
+ * work can), and the downloads keep most of their speed. After a late frame, a fixed
  * budget. */
 #define WRITE_BUDGET_US 5000u
 #define WRITE_FRAME_US 40000u /* the menu's floor while writing: 25 fps */

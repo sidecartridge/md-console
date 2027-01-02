@@ -1,6 +1,7 @@
 # ESC goes back to Booster after a question (run with --sd build/sample
 # --md-option wifi=off): ESC asks "Leave for Booster?"; Esc again stays in
-# md-console; ESC then Return leaves: Booster becomes the boot app in the
+# md-console; TAB opens nothing under the question, and an ST reset takes it
+# away; ESC then Return leaves: Booster becomes the boot app in the
 # global settings, the ST is asked for a cold reset (CMD_RESET), and the RP
 # restarts into Booster.
 expect hello ST hello #1: machine
@@ -10,11 +11,17 @@ key esc
 expect ask menu: ESC, leave for Booster\?
 sleep 1
 shot question
+key tab
 key esc
 expect stay menu: staying in md-console
 sleep 1
 key esc
 expect ask2 menu: ESC, leave for Booster\?
+reset warm
+expect session2 menu: new ST session
+sleep 1
+key esc
+expect ask3 menu: ESC, leave for Booster\?
 key return
 expect yes menu: Booster confirmed
 expect esc menu: ESC, back to Booster

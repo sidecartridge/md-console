@@ -50,6 +50,9 @@ $(BUILD)/%-25fps: %.c FORCE | $(BUILD)
 	$(CC) $(CFLAGS) -DAPP_PROFILE=PROFILE_25FPS -o $@ $< \
 	  $(addprefix $(REPO)/,$(shell sed -n '1s|^// units: ||p' $<)) $(LDFLAGS)
 
+# FatFs itself, with the firmware's settings (test_card_folders.c).
+$(BUILD)/test_card_folders: CFLAGS += -I $(REPO)/rp/src/ff -I $(REPO)/fatfs-sdk/include
+
 # The published layout written by tools/make_sample.py's writers, for the RP's
 # reader to read back (test_console_content.c).
 $(BUILD)/test_console_content: $(BUILD)/content_fixture/console/CATALOG.BIN
