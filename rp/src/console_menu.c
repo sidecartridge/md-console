@@ -1195,9 +1195,8 @@ static void draw_search(void) {
 
 /* ESC: back to Booster. The card is left quiet first: a download in flight
  * is stopped and its file closed, the launch screen's copy closed, the
- * recency written; then Booster becomes the boot app and the RP restarts
- * (the ST waits a couple of seconds in its own RAM, then cold-resets into
- * Booster's cartridge). */
+ * recency written; then the RP jumps to Booster (the ST waits a couple of
+ * seconds in its own RAM, then cold-resets into Booster's cartridge). */
 static void back_to_booster(void) {
   DPRINTF("menu: ESC, back to Booster\n");
   console_menu_close_files();
