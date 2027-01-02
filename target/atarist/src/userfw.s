@@ -267,7 +267,7 @@ VBL_VECTOR            equ $70
 ; RP→m68k command sentinel (CMD_MAGIC_SENTINEL_ADDR, $FA4000). The RP
 ; IKBD demux writes CMD_BOOT_GEM there when it decodes an ESC keypress;
 ; userfw's main loop polls and exits back to GEM on match. CMD_RESET comes
-; before the RP reboots into Booster: userfw then cold-resets the ST
+; before the RP goes to Booster or restarts: userfw then cold-resets the ST
 ; (.cold_reset).
 ; Delay before the cold reset, so TOS scans the cartridge only once Booster
 ; serves it. Mirrors PRE_RESET_WAIT in main.s, the delay Booster uses too.
@@ -1210,7 +1210,8 @@ userfw:
 
     ; --- CMD_RESET: cold-reset the ST, from RAM -------------------
     ;
-    ; The RP reboots into Booster about 100 ms after it asks for this,
+    ; The RP jumps to Booster about half a second after it asks for this
+    ; (or restarts after 100 ms, to launch a game),
     ; and from then on the cartridge answers nothing useful: nothing may
     ; run from it. Mask every interrupt (userfw's handlers live in the
     ; cartridge), copy userfw_reset_stub to UFW_RESET_STUB and run it

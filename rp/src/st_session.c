@@ -5,12 +5,16 @@
 
 #include "st_session.h"
 
+#include "aconfig.h"
 #include "cart_shared.h"
 #include "constants.h"
 #include "debug.h"
-#include "gconfig.h"
+#include "pico/multicore.h"
 #include "pico/stdlib.h"
 #include "reset.h"
+
+#define RESET_HOLD_MS 500
+#define MODE_SETUP 255 /* ACONFIG_PARAM_MODE's default */
 
 static uint8_t s_tos_hi;
 static uint8_t s_tos_lo;
@@ -99,19 +103,18 @@ void st_session_allow_boot(void) {
 }
 
 void st_session_return_to_booster(void) {
-  /* Not reset_jump_to_booster(): that belongs at the top of main(), before
-   * anything runs. Here the bus emulation, its DMA and core 1 are live, and
-   * Booster would inherit them and hang. After a restart, main()'s
-   * gconfig_init() finds another app in BOOT_FEATURE and takes the jump
-   * there. */
+  /* As md-microfirmware-template leaves. The ST polls the sentinel once per
+   * VBL, then waits a couple of seconds in its own RAM and cold-resets, by
+   * when Booster serves the cartridge. */
   DPRINTF("Returning to Booster\n");
-  settings_put_string(gconfig_getContext(), PARAM_BOOT_FEATURE, "BOOSTER");
-  settings_save(gconfig_getContext(), true);
-  /* The ST polls the sentinel once per VBL, then waits a couple of seconds
-   * in its own RAM and cold-resets, by when Booster serves the cartridge. */
   *((volatile uint32_t *)((uintptr_t)&__rom_in_ram_start__ +
                           CART_CMD_SENTINEL_OFFSET)) =
       cart_asM68kLong(CART_CMD_RESET);
-  sleep_ms(100); /* several VBLs: the ST must see it before the bus goes */
-  reset_device();
+  sleep_ms(RESET_HOLD_MS); /* the ST must see it before the bus goes */
+  settings_put_integer(aconfig_getContext(), ACONFIG_PARAM_MODE, MODE_SETUP);
+  settings_save(aconfig_getContext(), true);
+  /* Booster's start-up resets the peripherals, not core 1, which would still
+   * be in fb_core1_loop() when Booster launches it. */
+  multicore_reset_core1();
+  reset_jump_to_booster();
 }
