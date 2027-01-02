@@ -225,6 +225,17 @@ int main(void) {
   CHECK_EQ(__wrap_f_stat("/console/GAME/35/35000002.PIC", &fi), FR_OK);
   look_at_all("b");
 
+  /* One of its name in the root, opened by a call that mounts: closed again. */
+  put("/34000000.PIC", "root");
+  insert(1);
+  IS("/console/GAME/34/34000000.PIC", "b34");
+  CHECK_EQ(f_unlink("/34000000.PIC"), FR_OK);
+  /* A start that cannot be: said once, then found again. */
+  IS("/console/GAME/34/34000000.PIC", "b34");
+  s_start[0x34] = TAG(1) | 1;
+  CHECK_EQ(__wrap_f_stat("/console/GAME/34/34000000.PIC", &fi), FR_INT_ERR);
+  CHECK_EQ(__wrap_f_stat("/console/GAME/34/34000000.PIC", &fi), FR_OK);
+
   /* A card that fails, and answers again with its folders elsewhere, no mount
    * in between: the folders are found again. */
   s_dead = true;
