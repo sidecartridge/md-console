@@ -645,6 +645,7 @@ static void intro_frame(uint32_t now) {
 }
 
 void console_menu_restart(void) {
+  s_confirm = false; /* a question asked before the ST's reset */
   console_input_init(&s_input);
   ikbd_set_input_mode(IKBD_INPUT_MOUSE_JOY1);
   palette_set(s_pal_sent);
@@ -1273,7 +1274,7 @@ static void read_controls(uint32_t now) {
       continue;
     }
     if (k.scancode == CONSOLE_SCAN_TAB) {
-      if (k.is_press && s_mode == MODE_BROWSE) open_search();
+      if (k.is_press && s_mode == MODE_BROWSE && !s_confirm) open_search();
       continue;
     }
     if (s_confirm) { /* the question waits for its answer */
