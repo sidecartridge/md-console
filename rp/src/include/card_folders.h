@@ -7,8 +7,8 @@
  * through here (the link's --wrap): the first use of a folder finds it, the
  * next ones start in it. Only what was found is remembered, never that
  * something is missing, and all of it is forgotten when FatFs mounts again or
- * a call into a folder fails. (The app deletes no folder; a card pulled out does not answer
- * again until the RP restarts.)
+ * a call into a folder fails. (The app deletes no folder; a card pulled out
+ * does not answer again until the RP restarts.)
  */
 #ifndef CARD_FOLDERS_H
 #define CARD_FOLDERS_H

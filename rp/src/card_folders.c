@@ -25,10 +25,18 @@ static const char k_kind[KINDS][5] = {"GAME", "MENU", "DISK"};
  * for it most; the rest shares, for the debug build's memory. 0: not known. */
 #define TAG(t) ((uint32_t)(t) << 28)
 static uint32_t s_start[256 + SHARED];
+/* exFAT keeps a folder's size in its entry, in the folder above (GAME/...), so
+ * FatFs asks for that entry's place too: by 32 bytes, and the folder above, as
+ * it was last seen. It only grows, so the last one seen holds for them all. */
+static uint16_t s_entry[256 + SHARED];
+static struct {
+  DWORD start, size;
+} s_above[KINDS];
 
 typedef struct {
   uint32_t *at;
   uint32_t tag;
+  int kind;
   const char *name; /* the file's, in the folder */
 } place_t;
 static char s_root[FOLDER_MAX];          /* what comes before GAME/: one content folder */
@@ -60,6 +68,7 @@ static bool place(const char *path, place_t *p) {
   }
   int k = hi << 4 | lo;
   p->name = slash + 1;
+  p->kind = kind;
   p->at = &s_start[kind == 0 ? k : 256 + k % SHARED];
   p->tag = TAG(1 + kind * 2 + k / SHARED);
   return true;
@@ -75,7 +84,6 @@ static bool __attribute__((noinline)) known(const place_t *p, const char *path, 
   char folder[FOLDER_MAX];
   DIR d;
   *r = FR_OK;
-  if (mounted() && s_fs->fs_type == FS_EXFAT) return false; /* needs more than a start */
   if (mounted() && *p->at && (*p->at & TAG(15)) == p->tag) return true;
   size_t n = (size_t)(p->name - 1 - path);
   memcpy(folder, path, n);
@@ -91,7 +99,13 @@ static bool __attribute__((noinline)) known(const place_t *p, const char *path, 
     s_fs = fs;
     s_id = fs->id;
   }
-  uint32_t at = fs->fs_type == FS_EXFAT ? 0 : d.obj.sclust;
+  uint32_t at = d.obj.sclust;
+  if (fs->fs_type == FS_EXFAT) {
+    if (at >= TAG(1) || d.obj.c_ofs > 0xFFFFu * 32u) at = 0; /* no room for it: the whole path */
+    s_entry[p->at - s_start] = (uint16_t)(d.obj.c_ofs / 32u);
+    s_above[p->kind].start = d.obj.c_scl;
+    s_above[p->kind].size = d.obj.c_size;
+  }
   f_closedir(&d);
   *p->at = at ? at | p->tag : 0;
   return at != 0;
@@ -100,7 +114,14 @@ static bool __attribute__((noinline)) known(const place_t *p, const char *path, 
 /* FatFs starts a name without a slash at the current folder: that one, for one
  * call. leave() is false when the call mounted the card again, in the root:
  * its answer is not the folder's, and the whole path is asked for. */
-static void enter(const place_t *p) { s_fs->cdir = *p->at & ~TAG(15); }
+static void enter(const place_t *p) {
+  s_fs->cdir = *p->at & ~TAG(15);
+  if (s_fs->fs_type == FS_EXFAT) {
+    s_fs->cdc_scl = s_above[p->kind].start;
+    s_fs->cdc_size = s_above[p->kind].size;
+    s_fs->cdc_ofs = s_entry[p->at - s_start] * 32u;
+  }
+}
 static bool leave(FRESULT r) {
   s_fs->cdir = 0;
   if (!mounted()) return false;

@@ -256,13 +256,76 @@ int main(void) {
   IS("/console/GAME/33/", "");
   IS("GAME/33/33000000.PIC", "");
 
-  /* exFAT: the whole path, and not a read more than before. */
+  /* exFAT: the same, a folder's own entry read as well. */
   free(s_card[0]);
   fill(0, FM_EXFAT, 0, 1, "e");
   card_folders_set(false);
   before = look_at_all("e");
   card_folders_set(true);
+  first = look_at_all("e");
+  after = look_at_all("e");
+  CHECK(first < before);
+  CHECK(after * 5 < before);
+  CHECK_EQ(s_vol.cdir, 0);
+  /* The folder above grows while others are known: those, and the new ones. */
+  f_mkdir("/console/DISK");
+  for (int i = 0; i < 128; i++) {
+    snprintf(path, sizeof path, "/console/DISK/%02X", i);
+    CHECK_EQ(f_mkdir(path), FR_OK);
+    snprintf(path, sizeof path, "/console/x%d", i); /* its clusters not in a row */
+    put(path, "x");
+    put("/console/tmp.download", "d");
+    snprintf(path, sizeof path, "/console/DISK/%02X/00000000.SET", i);
+    CHECK_EQ(__wrap_f_rename("/console/tmp.download", path), FR_OK);
+    IS(path, "d");
+    IS("/console/DISK/00/00000000.SET", "d");
+    snprintf(path, sizeof path, "/console/DISK/%02X/00000000.SET", i / 2);
+    IS(path, "d");
+  }
+  /* A known folder grows by renames into it, past its first cluster: every
+   * file is there, the long way too. */
+  for (int i = 0; i < 40; i++) {
+    put("/console/tmp.download", "g");
+    snprintf(path, sizeof path, "/console/GAME/20/200000%02X.TIL", i);
+    CHECK_EQ(__wrap_f_rename("/console/tmp.download", path), FR_OK);
+  }
+  for (int i = 0; i < 40; i++) {
+    snprintf(path, sizeof path, "/console/GAME/20/200000%02X.TIL", i);
+    IS(path, "g");
+    CHECK_EQ(__real_f_stat(path, &fi), FR_OK);
+  }
   look_at_all("e");
-  CHECK(look_at_all("e") <= before);
+  /* So does one of DISK/: its size is its own, not GAME/'s folder's. */
+  for (int i = 0; i < 40; i++) {
+    put("/console/tmp.download", "h");
+    snprintf(path, sizeof path, "/console/DISK/20/200000%02X.D01", i);
+    CHECK_EQ(__wrap_f_rename("/console/tmp.download", path), FR_OK);
+  }
+  for (int i = 0; i < 40; i++) {
+    snprintf(path, sizeof path, "/console/DISK/20/200000%02X.D01", i);
+    IS(path, "h");
+    CHECK_EQ(__real_f_stat(path, &fi), FR_OK);
+  }
+  /* A folder above of two clusters in a row, which has no chain in the FAT. */
+  f_mkdir("/row");
+  f_mkdir("/row/DISK");
+  put("/row/next", "x"); /* the cluster after it, until it is asked for */
+  for (int i = 0; i < 10; i++) {
+    if (i == 5) CHECK_EQ(f_unlink("/row/next"), FR_OK);
+    snprintf(path, sizeof path, "/row/DISK/%02X", i);
+    CHECK_EQ(f_mkdir(path), FR_OK);
+    snprintf(path, sizeof path, "/row/DISK/%02X/00000000.SET", i);
+    put(path, "r");
+  }
+  for (int i = 0; i < 20; i++) {
+    snprintf(path, sizeof path, "/row/DISK/%02X/00000000.SET", i % 10);
+    IS(path, "r");
+  }
+  CHECK_EQ(s_above[2].size, 1024 | 2);
+  insert(1); /* a FAT32 card after it, and back */
+  IS("/console/GAME/34/34000000.PIC", "b34");
+  insert(0);
+  IS("/console/GAME/34/34000000.PIC", "e34");
+  look_at_all("e");
   TEST_END();
 }
